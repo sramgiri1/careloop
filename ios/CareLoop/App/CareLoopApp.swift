@@ -4,6 +4,7 @@ import UserNotifications
 
 #if DEBUG
 private enum LaunchArguments {
+    static let privateWorkspace = "-careloop-private-workspace"
     static let resetSession = "-careloop-ui-reset-session"
 }
 #endif
@@ -50,44 +51,90 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 }
 
 @main
+@MainActor
 struct CareLoopApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var appState: AppState
+    private static let soloPreference = "careloop.prefersSolo"
+    @State private var route: WorkspaceRoute
+    // One shared reference across windows. CirclesRoot observes its published changes.
+    @State private var appState: AppState?
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains(LaunchArguments.resetSession) {
+        let arguments = ProcessInfo.processInfo.arguments
+        let defaults = UserDefaults.standard
+        if arguments.contains(LaunchArguments.resetSession) {
+            defaults.removeObject(forKey: Self.soloPreference)
             AppState.resetPersistedSession()
         }
+        let enabled = arguments.contains(LaunchArguments.privateWorkspace)
+        let fixture = UITestScenario.current != nil || DemoLaunchSession.current != nil
+        let initial = WorkspaceRoute.initial(
+            enabled: enabled,
+            hasSession: enabled && !fixture && APIClient.shared.hasAccessToken,
+            prefersSolo: defaults.bool(forKey: Self.soloPreference),
+            isFixture: fixture
+        )
+        #else
+        let initial = WorkspaceRoute.circles
+        #endif
+        _route = State(initialValue: initial)
+        if case .circles = initial {
+            _appState = State(initialValue: Self.makeCirclesState())
+        } else {
+            _appState = State(initialValue: nil)
+        }
+    }
+
+    private static func makeCirclesState() -> AppState {
+        #if DEBUG
         if let scenario = UITestScenario.current {
-            _appState = StateObject(wrappedValue: AppState(uiTestScenario: scenario))
-            return
+            return AppState(uiTestScenario: scenario)
         }
         if let launchSession = DemoLaunchSession.current {
-            _appState = StateObject(wrappedValue: AppState(launchSession: launchSession))
-            return
+            return AppState(launchSession: launchSession)
         }
         #endif
-        _appState = StateObject(wrappedValue: AppState())
+        return AppState()
     }
 
     var body: some Scene {
         WindowGroup {
-            if appState.currentUser == nil {
-                OnboardingView()
-                    .environmentObject(appState)
+            if let appState {
+                CirclesRoot(appState: appState)
             } else {
-                ContentView()
-                    .environmentObject(appState)
+                WorkspaceEntryView(route: route, onSolo: {
+                    UserDefaults.standard.set(true, forKey: Self.soloPreference)
+                    route = .solo
+                }, onCircles: {
+                    guard appState == nil else { return }
+                    UserDefaults.standard.removeObject(forKey: Self.soloPreference)
+                    appState = Self.makeCirclesState()
+                    route = .circles
+                })
             }
         }
         .onChange(of: scenePhase) { phase in
             guard phase == .active,
-                  let user   = appState.currentUser,
-                  let circle = appState.activeCircle
+                  let user = appState?.currentUser,
+                  let circle = appState?.activeCircle
             else { return }
             Task { try? await APIClient.shared.logSession(userId: user.id, circleId: circle.id) }
+        }
+    }
+}
+
+private struct CirclesRoot: View {
+    @ObservedObject var appState: AppState
+
+    var body: some View {
+        if appState.currentUser == nil {
+            OnboardingView()
+                .environmentObject(appState)
+        } else {
+            ContentView()
+                .environmentObject(appState)
         }
     }
 }

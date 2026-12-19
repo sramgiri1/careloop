@@ -114,6 +114,10 @@ final class APIClient {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         req.httpBody = body
+        #if DEBUG
+        precondition(!ProcessInfo.processInfo.arguments.contains("-careloop-ui-forbid-api"),
+                     "Unexpected API request in offline workspace test")
+        #endif
         let (data, response) = try await URLSession.shared.data(for: req)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             let message = try? decoder.decode(APIErrorBody.self, from: data).error
@@ -133,6 +137,10 @@ final class APIClient {
         }
         req.httpBody = body
 
+        #if DEBUG
+        precondition(!ProcessInfo.processInfo.arguments.contains("-careloop-ui-forbid-api"),
+                     "Unexpected API request in offline workspace test")
+        #endif
         let (data, response) = try await URLSession.shared.data(for: req)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             let message = try? decoder.decode(APIErrorBody.self, from: data).error

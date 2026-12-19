@@ -424,6 +424,50 @@ final class CareLoopUITests: XCTestCase {
     }
 
     @MainActor
+    func testPrivateWorkspaceColdLaunchWithoutAPI() {
+        let args = ["-careloop-private-workspace", "-careloop-ui-forbid-api"]
+        let app = launchApp(arguments: args + ["-careloop-ui-reset-session"])
+        let start = app.buttons["workspace.startPrivate"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        start.tap()
+        let title = app.staticTexts["workspace.privateTitle"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        app.terminate()
+        app.launchArguments = args
+        app.launch()
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        app.terminate()
+        app.launchArguments = ["-careloop-ui-reset-session"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Log in"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testPrivateWorkspacePersistsUntilOpeningCircles() {
+        let feature = "-careloop-private-workspace"
+        let app = launchApp(arguments: [feature, "-careloop-ui-reset-session"])
+        let start = app.buttons["workspace.startPrivate"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["workspace.openCircles"].exists)
+        start.tap()
+
+        let title = app.staticTexts["workspace.privateTitle"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        app.terminate()
+        app.launchArguments = [feature]
+        app.launch()
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+
+        app.buttons["workspace.openCircles"].tap()
+        XCTAssertTrue(app.buttons["Log in"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        app.buttons["workspace.openCircles"].tap()
+        XCTAssertTrue(app.buttons["Log in"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func test_launchesIntoOnboardingWhenSessionIsReset() throws {
         let app = launchApp(arguments: ["-careloop-ui-reset-session"])
 

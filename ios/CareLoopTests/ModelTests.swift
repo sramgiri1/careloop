@@ -1153,3 +1153,16 @@ final class CircleHomePolicyTests: XCTestCase {
         XCTAssertEqual(summaries.first(where: { $0.recipient.id == "r1" })?.supportingCaregiverCount, 2)
     }
 }
+
+final class WorkspaceRouteTests: XCTestCase {
+    func testInitialRouteAcrossSessionAndPreferenceStates() {
+        for session in [false, true] {
+            for solo in [false, true] {
+                XCTAssertEqual(WorkspaceRoute.initial(enabled: false, hasSession: session, prefersSolo: solo, isFixture: false), .circles)
+                XCTAssertEqual(WorkspaceRoute.initial(enabled: true, hasSession: session, prefersSolo: solo, isFixture: true), .circles)
+                let expected: WorkspaceRoute = solo ? .solo : (session ? .circles : .choose)
+                XCTAssertEqual(WorkspaceRoute.initial(enabled: true, hasSession: session, prefersSolo: solo, isFixture: false), expected)
+            }
+        }
+    }
+}

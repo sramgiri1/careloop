@@ -13,6 +13,7 @@
 		0EC37C4FE15319FD7D74A206 /* MemberListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2FCBAAA3E631E793BD70DB0 /* MemberListView.swift */; };
 		1A29F2D62482ED9136C31774 /* User.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26ACF72E72439C0BAC5D12EC /* User.swift */; };
 		214B349BC7F8A1E9D7DE302C /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23201C199B97E3927FAF8537 /* ContentView.swift */; };
+		E6260E4422A24DF8AFF0822C /* WorkspaceEntryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1D5288A78CC4C57B63EC34B /* WorkspaceEntryView.swift */; };
 		25744130305C4E9004D20BCA /* TaskDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EEAF327186C063AB348DE7A2 /* TaskDetailView.swift */; };
 		2A57D45DC08AC9A1D9038277 /* PendingInvitesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C59BBAE384835624C0DF49F8 /* PendingInvitesView.swift */; };
 		2DEF09A8C47BCE62560AA5BC /* OnboardingValidationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50551CBA05F03818DF86C5C /* OnboardingValidationTests.swift */; };
@@ -45,6 +46,7 @@
 		A32AA363606FA6FDAE332DF0 /* Insights.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7149EB945E6F752F84F0095 /* Insights.swift */; };
 		C375ABFE2220A5889A622BDE /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79AE64AED3E2BCE27476795E /* OnboardingView.swift */; };
 		C42A7475E324FD1C0E58500E /* CareLoopApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EB81C72F8FF200E683C051B /* CareLoopApp.swift */; };
+		E796A572F8024AEAA231CAE8 /* WorkspaceRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 218D84484AF742BE907BFF9A /* WorkspaceRouter.swift */; };
 		CABE522EA50F7D8B03955411 /* TaskWeekdayPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 610230C8D75FA1563949BF79 /* TaskWeekdayPicker.swift */; };
 		CCDB45A3832D2D5BE5C6616C /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB42E92E0DEA8A400863CD20 /* KeychainStore.swift */; };
 		CE699D7497966CE8EDD4391B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5492BE062444FDAA36C4E975 /* Assets.xcassets */; };
@@ -80,8 +82,10 @@
 		A9E1C0031B8D4C8E9F010003 /* CareLoopUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = CareLoopUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		15F6AFA5DC145E9626BB15DB /* JoinCircleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JoinCircleView.swift; sourceTree = "<group>"; };
 		1EB81C72F8FF200E683C051B /* CareLoopApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CareLoopApp.swift; sourceTree = "<group>"; };
+		218D84484AF742BE907BFF9A /* WorkspaceRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceRouter.swift; sourceTree = "<group>"; };
 		1FF2D3EF70AFD68FB45A4A56 /* AdminInsightsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdminInsightsView.swift; sourceTree = "<group>"; };
 		23201C199B97E3927FAF8537 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		C1D5288A78CC4C57B63EC34B /* WorkspaceEntryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceEntryView.swift; sourceTree = "<group>"; };
 		2371C5E7A53B731AA2D42FAC /* OnboardingValidation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingValidation.swift; sourceTree = "<group>"; };
 		B2C3D4E5F6A7B8C9D0E1F2A3 /* WelcomeCardsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeCardsView.swift; sourceTree = "<group>"; };
 		26ACF72E72439C0BAC5D12EC /* User.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = User.swift; sourceTree = "<group>"; };
@@ -151,6 +155,7 @@
 			isa = PBXGroup;
 			children = (
 				23201C199B97E3927FAF8537 /* ContentView.swift */,
+				C1D5288A78CC4C57B63EC34B /* WorkspaceEntryView.swift */,
 				6279EF7C105F8E42CFD7FEF4 /* SettingsView.swift */,
 				F4A5B6C7D8E9F0A1B2C3D4E5 /* PaywallView.swift */,
 				7F8E264FAF6962BB9E4F40BD /* Circles */,
@@ -237,6 +242,7 @@
 			children = (
 				302875AD4CB725545B0E4765 /* AppState.swift */,
 				1EB81C72F8FF200E683C051B /* CareLoopApp.swift */,
+				218D84484AF742BE907BFF9A /* WorkspaceRouter.swift */,
 				43F1A5B6C7D8E9F001122335 /* DemoLaunchSession.swift */,
 				F2A3B4C5D6E7F8A9B0C1D2E3 /* SubscriptionManager.swift */,
 				C0A1B2C3D4E5F60718293A4E /* UITestScenario.swift */,
@@ -460,6 +466,7 @@
 				D68F7089BA8A67E080E82198 /* AdminInsightsView.swift in Sources */,
 				480927E325DF54004F6E74B8 /* AppState.swift in Sources */,
 				C42A7475E324FD1C0E58500E /* CareLoopApp.swift in Sources */,
+				E796A572F8024AEAA231CAE8 /* WorkspaceRouter.swift in Sources */,
 				435A1E13979412F77305F902 /* CareLoopBrand.swift in Sources */,
 				4D9AE3A4B9F24C1D8E5F6A71 /* LegalTermsView.swift in Sources */,
 				43F1A5B6C7D8E9F001122334 /* DemoLaunchSession.swift in Sources */,
@@ -471,6 +478,7 @@
 				7CE66F34F11C1077CF1F3ED0 /* CircleSwitcherView.swift in Sources */,
 				81B35252A62C27A7BDC95AFF /* CirclesView.swift in Sources */,
 				214B349BC7F8A1E9D7DE302C /* ContentView.swift in Sources */,
+				E6260E4422A24DF8AFF0822C /* WorkspaceEntryView.swift in Sources */,
 				47806E4E5E7F08491C2B6F9D /* Endpoints.swift in Sources */,
 				A32AA363606FA6FDAE332DF0 /* Insights.swift in Sources */,
 				DA464362D12F390628C291C2 /* JoinCircleView.swift in Sources */,
