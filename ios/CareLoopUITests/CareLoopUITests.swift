@@ -423,48 +423,76 @@ final class CareLoopUITests: XCTestCase {
         XCTFail("Unable to locate recipient '\(recipientName)' in demo circle '\(circleName)'")
     }
 
+    private let privateFixture = ["-careloop-private-workspace", "-careloop-ui-solo-fixture"]
+
+    @MainActor
+    private func startPrivate(_ arguments: [String]) -> XCUIApplication {
+        let app = launchApp(arguments: arguments + ["-careloop-ui-reset-session"])
+        waitForAnyElement(in: app, identifier: "workspace.startPrivate").tap()
+        _ = waitForAnyElement(in: app, identifier: "workspace.settings")
+        return app
+    }
+
     @MainActor
     func testPrivateWorkspaceColdLaunchWithoutAPI() {
-        let args = ["-careloop-private-workspace", "-careloop-ui-forbid-api"]
-        let app = launchApp(arguments: args + ["-careloop-ui-reset-session"])
-        let start = app.buttons["workspace.startPrivate"]
-        XCTAssertTrue(start.waitForExistence(timeout: 5))
-        start.tap()
-        let title = app.staticTexts["workspace.privateTitle"]
-        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        let args = privateFixture + ["-careloop-ui-forbid-api"]
+        let app = startPrivate(args)
         app.terminate()
         app.launchArguments = args
         app.launch()
-        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        _ = waitForAnyElement(in: app, identifier: "workspace.settings")
         app.terminate()
-        app.launchArguments = ["-careloop-ui-reset-session"]
+        app.launchArguments = ["-careloop-ui-solo-fixture"]
         app.launch()
         XCTAssertTrue(app.buttons["Log in"].waitForExistence(timeout: 5))
     }
 
     @MainActor
     func testPrivateWorkspacePersistsUntilOpeningCircles() {
-        let feature = "-careloop-private-workspace"
-        let app = launchApp(arguments: [feature, "-careloop-ui-reset-session"])
-        let start = app.buttons["workspace.startPrivate"]
-        XCTAssertTrue(start.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["workspace.openCircles"].exists)
-        start.tap()
-
-        let title = app.staticTexts["workspace.privateTitle"]
-        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        let app = startPrivate(privateFixture)
         app.terminate()
-        app.launchArguments = [feature]
+        app.launchArguments = privateFixture
         app.launch()
-        XCTAssertTrue(title.waitForExistence(timeout: 5))
-
-        app.buttons["workspace.openCircles"].tap()
+        waitForAnyElement(in: app, identifier: "workspace.settings").tap()
+        let switchButton = app.buttons["workspace.openCircles"]
+        if !switchButton.waitForExistence(timeout: 2) || !switchButton.isHittable { app.swipeUp() }
+        switchButton.tap()
+        let confirm = app.alerts.buttons.matching(NSPredicate(
+            format: "identifier == 'workspace.confirmSwitch' OR label == 'Switch'"
+        )).firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
         XCTAssertTrue(app.buttons["Log in"].waitForExistence(timeout: 5))
         app.terminate()
         app.launch()
-        XCTAssertTrue(start.waitForExistence(timeout: 5))
-        app.buttons["workspace.openCircles"].tap()
+        _ = waitForAnyElement(in: app, identifier: "workspace.startPrivate")
+        waitForAnyElement(in: app, identifier: "workspace.openCircles").tap()
         XCTAssertTrue(app.buttons["Log in"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testSoloUnassignedRecapSurvivesRelaunchWithoutAPI() {
+        let args = privateFixture + ["-careloop-ui-forbid-api"]
+        let app = startPrivate(args)
+        let sentinel = "Fictional ride check 725"
+        let savedNote = app.buttons.matching(NSPredicate(
+            format: "label CONTAINS %@ AND label CONTAINS 'Unreviewed' AND label CONTAINS 'Unassigned'",
+            sentinel
+        )).firstMatch
+        XCTAssertFalse(savedNote.exists)
+        app.buttons["Capture"].tap()
+        typeText(into: app.textViews["solo.recap"], text: sentinel)
+        let done = app.buttons["Done"].firstMatch
+        if done.waitForExistence(timeout: 1), done.isHittable { done.tap() }
+        let save = app.buttons["Save note only"]
+        if !save.isHittable { app.swipeUp() }
+        save.tap()
+        XCTAssertTrue(savedNote.waitForExistence(timeout: 5))
+        app.terminate()
+        app.launchArguments = args
+        app.launch()
+        XCTAssertTrue(savedNote.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["No open items in your saved notes"].exists)
     }
 
     @MainActor

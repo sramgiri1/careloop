@@ -56,6 +56,18 @@
 		E386E4972F40C58E405240AB /* CircleListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB0614C244F2B7588F1E1632 /* CircleListView.swift */; };
 		AA11BB22CC33DD44EE55FF66 /* ActivityFeedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA22BB33CC44DD55EE66FF77 /* ActivityFeedView.swift */; };
 		BB22CC33DD44EE55FF66AA11 /* TaskCommentsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB33CC44DD55EE66FF77AA22 /* TaskCommentsView.swift */; };
+		6BFA9B4250E4A7BDF60F915E /* SoloCaptureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D3E236C7B5C587CAEEB357A /* SoloCaptureView.swift */; };
+		862E8D13FDD8DF0BA82B6049 /* SoloDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEF167897368C73B8053154E /* SoloDetailView.swift */; };
+		E981B89CE0E95918D1142AA2 /* SoloDictation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3ECA40A43F919AA16F678AC3 /* SoloDictation.swift */; };
+		1CE70CCFC32BFDC2AEA0662D /* SoloDomain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11B695CF9B24482F2E8F9980 /* SoloDomain.swift */; };
+		FD0D256DD3967160302CC0A7 /* SoloHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2DA8A1E491CCC270A53D1DC /* SoloHomeView.swift */; };
+		70B668B0838DE47C657DF07D /* SoloReminders.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94D7A224392BA2161C03FEFB /* SoloReminders.swift */; };
+		B202C6B22487DC25671C4B57 /* SoloSchedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FB6CE83CFC86A84196CEA87 /* SoloSchedule.swift */; };
+		8C34244A76E2ECBF46AD821A /* SoloStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC807C93AB30F4F96F0316BF /* SoloStore.swift */; };
+		9A5A67AC7B1C3155AC8A39BB /* SoloWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3641CA3CB6F5A6506DBC03A1 /* SoloWorkspace.swift */; };
+		C3EA6FA02F6C42DE1F55972C /* SoloDomainTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8FF6DE19FB67A42D74D36C4 /* SoloDomainTests.swift */; };
+		E37A517CC8B5037DD026B029 /* SoloScheduleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0346A31A1B20158C8E42769 /* SoloScheduleTests.swift */; };
+		5FA3D90A889DE5F84531C162 /* SoloStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71A94021D556BB255D7690FE /* SoloStoreTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -129,6 +141,18 @@
 		F8A9B0C1D2E3F4A5B6C7D8E9 /* RecipientBoardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecipientBoardView.swift; sourceTree = "<group>"; };
 		AA22BB33CC44DD55EE66FF77 /* ActivityFeedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityFeedView.swift; sourceTree = "<group>"; };
 		BB33CC44DD55EE66FF77AA22 /* TaskCommentsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskCommentsView.swift; sourceTree = "<group>"; };
+		5D3E236C7B5C587CAEEB357A /* SoloCaptureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Solo/SoloCaptureView.swift"; sourceTree = "<group>"; };
+		AEF167897368C73B8053154E /* SoloDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Solo/SoloDetailView.swift"; sourceTree = "<group>"; };
+		3ECA40A43F919AA16F678AC3 /* SoloDictation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Solo/SoloDictation.swift"; sourceTree = "<group>"; };
+		11B695CF9B24482F2E8F9980 /* SoloDomain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Solo/SoloDomain.swift"; sourceTree = "<group>"; };
+		B2DA8A1E491CCC270A53D1DC /* SoloHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Solo/SoloHomeView.swift"; sourceTree = "<group>"; };
+		94D7A224392BA2161C03FEFB /* SoloReminders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Solo/SoloReminders.swift"; sourceTree = "<group>"; };
+		6FB6CE83CFC86A84196CEA87 /* SoloSchedule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Solo/SoloSchedule.swift"; sourceTree = "<group>"; };
+		EC807C93AB30F4F96F0316BF /* SoloStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Solo/SoloStore.swift"; sourceTree = "<group>"; };
+		3641CA3CB6F5A6506DBC03A1 /* SoloWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Solo/SoloWorkspace.swift"; sourceTree = "<group>"; };
+		C8FF6DE19FB67A42D74D36C4 /* SoloDomainTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SoloDomainTests.swift"; sourceTree = "<group>"; };
+		B0346A31A1B20158C8E42769 /* SoloScheduleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SoloScheduleTests.swift"; sourceTree = "<group>"; };
+		71A94021D556BB255D7690FE /* SoloStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SoloStoreTests.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -189,6 +213,9 @@
 			isa = PBXGroup;
 			children = (
 				35584B07923197FF6059639C /* KeychainStoreTests.swift */,
+				C8FF6DE19FB67A42D74D36C4 /* SoloDomainTests.swift */,
+				B0346A31A1B20158C8E42769 /* SoloScheduleTests.swift */,
+				71A94021D556BB255D7690FE /* SoloStoreTests.swift */,
 				48875F6C0BEE7501982A7C52 /* ModelTests.swift */,
 				E50551CBA05F03818DF86C5C /* OnboardingValidationTests.swift */,
 				F6A7B8C9D0E1F2A3B4C5D6E7 /* SubscriptionManagerTests.swift */,
@@ -299,6 +326,15 @@
 		F25D5AE2BCE6A074BE66B1F5 /* CareLoop */ = {
 			isa = PBXGroup;
 			children = (
+				5D3E236C7B5C587CAEEB357A /* SoloCaptureView.swift */,
+				AEF167897368C73B8053154E /* SoloDetailView.swift */,
+				3ECA40A43F919AA16F678AC3 /* SoloDictation.swift */,
+				11B695CF9B24482F2E8F9980 /* SoloDomain.swift */,
+				B2DA8A1E491CCC270A53D1DC /* SoloHomeView.swift */,
+				94D7A224392BA2161C03FEFB /* SoloReminders.swift */,
+				6FB6CE83CFC86A84196CEA87 /* SoloSchedule.swift */,
+				EC807C93AB30F4F96F0316BF /* SoloStore.swift */,
+				3641CA3CB6F5A6506DBC03A1 /* SoloWorkspace.swift */,
 				B124A7933870593E05941AF3 /* App */,
 				E4CE976DDC5943A5DD42F419 /* Models */,
 				B5F6971089DB21FAEFE34175 /* Network */,
@@ -443,6 +479,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				8F0527DB2A9DFE16C48905B9 /* KeychainStoreTests.swift in Sources */,
+				C3EA6FA02F6C42DE1F55972C /* SoloDomainTests.swift in Sources */,
+				E37A517CC8B5037DD026B029 /* SoloScheduleTests.swift in Sources */,
+				5FA3D90A889DE5F84531C162 /* SoloStoreTests.swift in Sources */,
 				979CBA5198E7E79DFA92AAD9 /* ModelTests.swift in Sources */,
 				2DEF09A8C47BCE62560AA5BC /* OnboardingValidationTests.swift in Sources */,
 				F5A6B7C8D9E0F1A2B3C4D5E6 /* SubscriptionManagerTests.swift in Sources */,
@@ -465,6 +504,15 @@
 				37ED7B09263FFD7D6B8312F0 /* APIClient.swift in Sources */,
 				D68F7089BA8A67E080E82198 /* AdminInsightsView.swift in Sources */,
 				480927E325DF54004F6E74B8 /* AppState.swift in Sources */,
+				6BFA9B4250E4A7BDF60F915E /* SoloCaptureView.swift in Sources */,
+				862E8D13FDD8DF0BA82B6049 /* SoloDetailView.swift in Sources */,
+				E981B89CE0E95918D1142AA2 /* SoloDictation.swift in Sources */,
+				1CE70CCFC32BFDC2AEA0662D /* SoloDomain.swift in Sources */,
+				FD0D256DD3967160302CC0A7 /* SoloHomeView.swift in Sources */,
+				70B668B0838DE47C657DF07D /* SoloReminders.swift in Sources */,
+				B202C6B22487DC25671C4B57 /* SoloSchedule.swift in Sources */,
+				8C34244A76E2ECBF46AD821A /* SoloStore.swift in Sources */,
+				9A5A67AC7B1C3155AC8A39BB /* SoloWorkspace.swift in Sources */,
 				C42A7475E324FD1C0E58500E /* CareLoopApp.swift in Sources */,
 				E796A572F8024AEAA231CAE8 /* WorkspaceRouter.swift in Sources */,
 				435A1E13979412F77305F902 /* CareLoopBrand.swift in Sources */,

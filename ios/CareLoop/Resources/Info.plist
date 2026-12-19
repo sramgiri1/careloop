@@ -44,6 +44,12 @@
     </array>
     <key>NSUserNotificationsUsageDescription</key>
     <string>CareLoop uses notifications to remind you about care tasks.</string>
+    <key>NSFaceIDUsageDescription</key>
+    <string>Verify your identity to unlock, export or erase private CareLoop records.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Dictate a private recap after a call.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Turn your spoken recap into text using on-device recognition.</string>
     <key>API_BASE_URL</key>
     <string>$(CARELOOP_API_BASE_URL)</string>
     <key>AUTH_CALLBACK_SCHEME</key>
