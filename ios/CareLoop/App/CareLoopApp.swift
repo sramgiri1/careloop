@@ -99,20 +99,24 @@ struct CareLoopApp: App {
         return AppState()
     }
 
+    private func enterCircles() {
+        guard appState == nil else { return }
+        UserDefaults.standard.removeObject(forKey: Self.soloPreference)
+        appState = Self.makeCirclesState()
+        route = .circles
+    }
+
     var body: some Scene {
         WindowGroup {
             if let appState {
                 CirclesRoot(appState: appState)
+            } else if route == .solo {
+                SoloRoot(openCircles: enterCircles)
             } else {
-                WorkspaceEntryView(route: route, onSolo: {
+                WorkspaceEntryView(onSolo: {
                     UserDefaults.standard.set(true, forKey: Self.soloPreference)
                     route = .solo
-                }, onCircles: {
-                    guard appState == nil else { return }
-                    UserDefaults.standard.removeObject(forKey: Self.soloPreference)
-                    appState = Self.makeCirclesState()
-                    route = .circles
-                })
+                }, onCircles: enterCircles)
             }
         }
         .onChange(of: scenePhase) { phase in
