@@ -13,4 +13,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: bash scripts/check-solo.sh
+      - name: Run aggregate scoring tests
+        run: node --test test/solo-pilot.test.mjs
+      - name: Compile Debug app and test targets
+        working-directory: ios
+        run: |
+          xcodebuild -quiet build-for-testing -project CareLoop.xcodeproj -scheme CareLoop \
+            -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/SoloBuild" CODE_SIGNING_ALLOWED=NO
+      - name: Run isolated simulator tests
+        run: bash scripts/check-solo.sh

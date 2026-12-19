@@ -101,3 +101,36 @@ final class SoloDomainTests: XCTestCase {
         XCTAssertTrue(snapshot.items.allSatisfy { $0.noteID == nil })
     }
 }
+
+extension SoloDomainTests {
+    func testRecapKeepsBookingDeadlineSeparateFromTripAndQuestion() throws {
+        var data = household()
+        let source = SoloNote(text: "Book Friday ride by noon Thursday. Ask Mum about Friday.")
+        data.save(source)
+        let booking = try SoloTime(year: 2026, month: 12, day: 24, hour: 12, minute: 0, zoneID: dad.zoneID)
+        let ride = try SoloTime(year: 2026, month: 12, day: 25, zoneID: dad.zoneID)
+        data.save(SoloItem(personID: dad.id, kind: .promise, action: "Book ride",
+                           noteID: source.id, deadline: booking, eventTime: ride, reminder: .atDeadline))
+        data.save(SoloItem(personID: mum.id, kind: .question, action: "Need transport?", noteID: source.id))
+        let restored = try reopen(data)
+        XCTAssertEqual(restored.items.count, 2)
+        let promise = try XCTUnwrap(restored.items.first { $0.personID == dad.id })
+        let question = try XCTUnwrap(restored.items.first { $0.personID == mum.id })
+        XCTAssertEqual(promise.reminder?.fireDate(for: promise), booking.instant)
+        XCTAssertEqual(promise.eventTime?.day, 25)
+        XCTAssertEqual(question.kind, .question)
+        XCTAssertNil(question.reminder)
+        XCTAssertNil(question.deadline)
+        XCTAssertFalse(try XCTUnwrap(restored.notes.first).reviewed)
+    }
+
+    func testDuplicateDisplayNameRequiresDisambiguation() {
+        var data = household()
+        var another = SoloPerson(nickname: "dad", zoneID: "Asia/Tokyo")
+        XCTAssertFalse(data.save(another))
+        another.label = "Tokyo"
+        XCTAssertTrue(data.save(another))
+        XCTAssertEqual(data.displayName(another.id), "dad · Tokyo")
+        XCTAssertFalse(data.save(SoloPerson(nickname: "  ", zoneID: "Asia/Tokyo")))
+    }
+}
