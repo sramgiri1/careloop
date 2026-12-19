@@ -44,3 +44,21 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.careloop.ios.tests
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/CareLoop.app/CareLoop"
         BUNDLE_LOADER: "$(TEST_HOST)"
+
+  CareLoopUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - CareLoopUITests
+    dependencies:
+      - target: CareLoop
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.careloop.ios.uitests
+        PRODUCT_NAME: "$(TARGET_NAME)"
+        SDKROOT: iphoneos
+        TEST_TARGET_NAME: CareLoop
+      configs:
+        Debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
