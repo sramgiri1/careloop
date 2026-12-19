@@ -496,6 +496,262 @@ final class CareLoopUITests: XCTestCase {
     }
 
     @MainActor
+    func testSoloConfirmedQuestionRetainsAfterSourceDeletionAndRelaunch() {
+        let args = privateFixture + ["-careloop-ui-forbid-api",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        let app = startPrivate(args)
+        func capture(_ name: String) {
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        func tapVisible(_ button: XCUIElement) {
+            for _ in 0..<6 where !button.isHittable { app.swipeUp() }
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
+            XCTAssertTrue(button.isHittable)
+            button.tap()
+        }
+        app.buttons["Capture"].tap()
+        app.buttons["Add person"].tap()
+        typeText(into: app.textFields["solo.nickname"], text: "Fictional Mum")
+        tapVisible(app.buttons["Save person"])
+        XCTAssertTrue(app.textViews["solo.recap"].waitForExistence(timeout: 5))
+        let selectedPerson = app.staticTexts["solo.selectedPerson"]
+        XCTAssertTrue(selectedPerson.waitForExistence(timeout: 5))
+        XCTAssertTrue(selectedPerson.isHittable)
+        XCTAssertEqual(selectedPerson.label, "Selected person: Fictional Mum")
+        capture("Largest type full selected person before typing")
+        typeText(into: app.textViews["solo.recap"], text: "Mum might need a ride Friday.")
+        let done = app.buttons["Done"].firstMatch
+        if done.waitForExistence(timeout: 1), done.isHittable { done.tap() }
+        capture("Largest type private capture")
+        tapVisible(app.buttons["Review manually"])
+        tapVisible(app.buttons["Ask"])
+        typeText(into: anyElement(in: app, identifier: "solo.action"), text: "Does Mum need a ride Friday?")
+        if done.exists, done.isHittable { done.tap() }
+        capture("Largest type manual question review")
+        tapVisible(app.buttons["Confirm item"])
+        tapVisible(app.buttons["Finish review"])
+        let question = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Does Mum need a ride Friday?")).firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        question.tap()
+        let questionKind = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Question'")).firstMatch
+        XCTAssertTrue(questionKind.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label == 'Deadline' OR label BEGINSWITH 'Deadline,' OR label BEGINSWITH 'Deadline: '")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label == 'Event' OR label BEGINSWITH 'Event,' OR label BEGINSWITH 'Event: '")).firstMatch.exists)
+        capture("Largest type undated question detail")
+        tapVisible(app.buttons["Open private source"])
+        tapVisible(app.buttons["Delete recap"])
+        app.alerts.buttons["Delete recap"].tap()
+        XCTAssertTrue(app.navigationBars["Task detail"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Open private source"].exists)
+        app.terminate()
+        app.launchArguments = args
+        app.launch()
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        question.tap()
+        XCTAssertFalse(app.buttons["Open private source"].exists)
+        returnToPreviousScreen(in: app)
+        tapVisible(app.buttons["Fictional Mum"])
+        XCTAssertTrue(app.navigationBars["Prepare for call"].waitForExistence(timeout: 5))
+        let briefingPerson = app.staticTexts["solo.briefingSelectedPerson"]
+        for _ in 0..<6 where !briefingPerson.isHittable { app.swipeDown() }
+        XCTAssertTrue(briefingPerson.waitForExistence(timeout: 5))
+        XCTAssertTrue(briefingPerson.isHittable)
+        XCTAssertEqual(briefingPerson.label, "Selected person: Fictional Mum")
+        capture("Largest type full selected person in briefing")
+    }
+
+    @MainActor
+    func testSoloHistoryAndBriefingRemainPersonScopedUntilMarked() {
+        let args = privateFixture + ["-careloop-ui-forbid-api"]
+        let app = startPrivate(args)
+        func tapVisible(_ button: XCUIElement) {
+            for _ in 0..<6 where !button.isHittable { app.swipeUp() }
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
+            XCTAssertTrue(button.isHittable)
+            button.tap()
+        }
+        func screenshot(_ name: String) {
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        func addQuestion(person: String, action: String) {
+            app.buttons["Capture"].tap()
+            app.buttons["Add person"].tap()
+            typeText(into: app.textFields["solo.nickname"], text: person)
+            tapVisible(app.buttons["Save person"])
+            typeText(into: app.textViews["solo.recap"], text: action)
+            let done = app.buttons["Done"].firstMatch
+            if done.waitForExistence(timeout: 1), done.isHittable { done.tap() }
+            tapVisible(app.buttons["Review manually"])
+            tapVisible(app.buttons["Ask"])
+            typeText(into: anyElement(in: app, identifier: "solo.action"), text: action)
+            if done.exists, done.isHittable { done.tap() }
+            tapVisible(app.buttons["Confirm item"])
+            tapVisible(app.buttons["Finish review"])
+        }
+        func task(_ action: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label CONTAINS %@", action)).firstMatch
+        }
+        func openDadBriefing() {
+            tapVisible(app.buttons["Fictional Dad"])
+            XCTAssertTrue(app.navigationBars["Prepare for call"].waitForExistence(timeout: 5))
+        }
+        let dad = "Ask Dad about Friday booking"
+        let edited = "Ask Dad about confirmed Friday booking"
+        let mum = "Ask Mum whether a ride is needed"
+        addQuestion(person: "Fictional Dad", action: dad)
+        addQuestion(person: "Fictional Mum", action: mum)
+        openDadBriefing()
+        XCTAssertFalse(task(mum).exists)
+        tapVisible(app.buttons["Mark call as completed"])
+        returnToPreviousScreen(in: app)
+        tapVisible(task(dad))
+        tapVisible(app.buttons["Edit item"])
+        let action = anyElement(in: app, identifier: "solo.editAction")
+        XCTAssertTrue(action.waitForExistence(timeout: 5))
+        action.tap()
+        action.press(forDuration: 1.2)
+        let selectAll = app.menuItems["Select All"]
+        let selectAllButton = app.buttons["Select All"]
+        if selectAll.waitForExistence(timeout: 2) { selectAll.tap() }
+        else {
+            XCTAssertTrue(selectAllButton.waitForExistence(timeout: 3))
+            selectAllButton.tap()
+        }
+        action.typeText(edited)
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts[edited].waitForExistence(timeout: 5))
+        tapVisible(app.buttons["Complete"])
+        returnToPreviousScreen(in: app)
+        for iteration in 1...2 {
+            openDadBriefing()
+            XCTAssertFalse(task(mum).exists)
+            let change = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS 'Completed'", edited)).firstMatch
+            tapVisible(change)
+            returnToPreviousScreen(in: app)
+            XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS 'Completed'", edited)).count, 1)
+            screenshot("Dad briefing latest change pass \(iteration)")
+            returnToPreviousScreen(in: app)
+        }
+        app.terminate()
+        app.launchArguments = args
+        app.launch()
+        openDadBriefing()
+        let persistedChange = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS 'Completed'", edited)).firstMatch
+        XCTAssertTrue(persistedChange.waitForExistence(timeout: 5))
+        screenshot("Dad history persisted after relaunch")
+        tapVisible(app.buttons["Mark call as completed"])
+        XCTAssertTrue(app.staticTexts["No recorded changes"].exists)
+        returnToPreviousScreen(in: app)
+        app.tabBars.buttons["People"].tap()
+        tapVisible(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fictional Dad'")).firstMatch)
+        tapVisible(task(edited))
+        tapVisible(app.buttons["Reopen"])
+        returnToPreviousScreen(in: app)
+        tapVisible(app.buttons["Prepare for call"])
+        let reopenedChange = task(edited)
+        tapVisible(reopenedChange)
+        tapVisible(app.buttons["Delete item"])
+        let deleteActions = app.buttons.matching(identifier: "solo.confirmDeleteItem")
+        XCTAssertTrue(deleteActions.firstMatch.waitForExistence(timeout: 5))
+        guard let confirmDelete = deleteActions.allElementsBoundByIndex.first(where: { $0.isHittable }) else {
+            return XCTFail("Expected a visible delete confirmation")
+        }
+        confirmDelete.tap()
+        XCTAssertTrue(app.navigationBars["Prepare for call"].waitForExistence(timeout: 5))
+        XCTAssertFalse(task(edited).exists)
+        XCTAssertTrue(app.staticTexts["No recorded changes"].exists)
+        screenshot("Deleted Dad item and history")
+    }
+
+    @MainActor
+    func testSoloNotificationDenialStaysPrivate() {
+        // This test is selected only by check-solo.sh on its disposable simulator.
+        // Deliberately avoid the solo fixture so permission handling is real.
+        let app = startPrivate(["-careloop-private-workspace", "-careloop-ui-forbid-api"])
+        waitForAnyElement(in: app, identifier: "workspace.settings").tap()
+        XCTAssertTrue(app.navigationBars["Private settings"].waitForExistence(timeout: 5))
+        app.buttons["Enable notifications"].tap()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let deny = springboard.alerts.buttons["Don’t Allow"]
+        let straightDeny = springboard.alerts.buttons["Don't Allow"]
+        if deny.waitForExistence(timeout: 5) {
+            deny.tap()
+        } else if straightDeny.exists {
+            straightDeny.tap()
+        }
+        XCTAssertTrue(app.staticTexts["Check notification permissions in Settings."].waitForExistence(timeout: 5))
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "Denied notifications in private settings"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        XCTAssertTrue(app.navigationBars["Private settings"].exists)
+        app.buttons["Done"].tap()
+        _ = waitForAnyElement(in: app, identifier: "workspace.settings")
+    }
+
+    @MainActor
+    func testSoloPromiseRequiresOwnershipAndKeepsDeadlineSeparateFromEvent() {
+        let args = privateFixture + ["-careloop-ui-forbid-api"]
+        let app = startPrivate(args)
+        func reveal(_ element: XCUIElement) {
+            for _ in 0..<8 where !element.isHittable { app.swipeUp() }
+            XCTAssertTrue(element.waitForExistence(timeout: 5))
+            XCTAssertTrue(element.isHittable)
+        }
+        func tap(_ element: XCUIElement) { reveal(element); element.tap() }
+        app.buttons["Capture"].tap()
+        app.buttons["Add person"].tap()
+        typeText(into: app.textFields["solo.nickname"], text: "Fictional Dad")
+        tap(app.buttons["Save person"])
+        typeText(into: app.textViews["solo.recap"], text: "I will book Dad's Friday ride by Thursday noon.")
+        let done = app.buttons["Done"].firstMatch
+        if done.waitForExistence(timeout: 1), done.isHittable { done.tap() }
+        tap(app.buttons["Review manually"])
+        tap(app.buttons["Promise"])
+        typeText(into: anyElement(in: app, identifier: "solo.action"), text: "Book Dad's Friday ride")
+        if done.exists, done.isHittable { done.tap() }
+        let confirm = app.buttons["Confirm item"]
+        reveal(confirm)
+        XCTAssertFalse(confirm.isEnabled, "A promise requires explicit ownership")
+        for _ in 0..<5 { app.swipeDown() }
+        let responsible = app.switches["solo.responsible"]
+        reveal(responsible)
+        responsible.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        let deadline = app.switches["solo.timing.Deadline"]
+        reveal(deadline)
+        deadline.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        let event = app.switches["solo.timing.Event"]
+        reveal(event)
+        event.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        tap(confirm)
+        tap(app.buttons["Finish review"])
+        let task = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Book Dad's Friday ride")).firstMatch
+        tap(task)
+        func detailLabel(_ prefix: String) -> XCUIElement {
+            app.staticTexts.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@ OR label BEGINSWITH %@", prefix, prefix + ",", prefix + ": ")).firstMatch
+        }
+        XCTAssertTrue(detailLabel("Owner").waitForExistence(timeout: 5))
+        XCTAssertTrue(detailLabel("Deadline").exists)
+        XCTAssertTrue(detailLabel("Event").exists)
+        let originalEvent = detailLabel("Event").label
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "Explicit promise owner and separate deadline and event"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        tap(app.buttons["Complete"])
+        XCTAssertEqual(detailLabel("Event").label, originalEvent)
+        tap(app.buttons["Reopen"])
+        XCTAssertTrue(detailLabel("Deadline").exists)
+        XCTAssertEqual(detailLabel("Event").label, originalEvent)
+    }
+
+    @MainActor
     func test_launchesIntoOnboardingWhenSessionIsReset() throws {
         let app = launchApp(arguments: ["-careloop-ui-reset-session"])
 

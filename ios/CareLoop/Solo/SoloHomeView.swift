@@ -170,6 +170,7 @@ private struct SoloNotesSection: View {
 }
 
 private struct SoloPersonScreen: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var workspace: SoloWorkspace
     @State var personID: UUID
     let briefing: Bool
@@ -185,6 +186,12 @@ private struct SoloPersonScreen: View {
             if briefing {
                 Picker("Person", selection: $personID) {
                     ForEach(s.people.filter { !$0.archived || $0.id == personID }) { p in Text(s.displayName(p.id)).tag(p.id) }
+                }
+                if dynamicTypeSize.isAccessibilitySize {
+                    Text(s.displayName(personID))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel("Selected person: " + s.displayName(personID))
+                        .accessibilityIdentifier("solo.briefingSelectedPerson")
                 }
             } else {
                 NavigationLink("Prepare for call") { SoloPersonScreen(personID: personID, briefing: true) }

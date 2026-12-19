@@ -59,7 +59,7 @@ struct SoloDetailView: View {
         .confirmationDialog("Delete this item and its change history?", isPresented: $confirmDelete) {
             Button("Delete item", role: .destructive) {
                 if workspace.update({ $0.removeItem(itemID) }) { dismiss() }
-            }
+            }.accessibilityIdentifier("solo.confirmDeleteItem")
         }
     }
 }
@@ -75,6 +75,7 @@ private struct SoloEditItem: View {
         NavigationStack {
             Form {
                 TextField("Action", text: $item.action, axis: .vertical)
+                    .accessibilityIdentifier("solo.editAction")
                 Picker("Person", selection: $item.personID) {
                     ForEach(workspace.snapshot.people.filter { !$0.archived || $0.id == item.personID }) { p in
                         Text(workspace.snapshot.displayName(p.id)).tag(p.id)

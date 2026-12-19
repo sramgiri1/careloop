@@ -14,6 +14,23 @@ final class SoloScheduleTests: XCTestCase {
         XCTAssertThrowsError(try SoloTime(year: 2026, month: 2, day: 30, zoneID: madrid))
     }
 
+    func testPilot2027MadridGapAndFoldRequireExplicitResolution() throws {
+        XCTAssertThrowsError(try SoloTime(year: 2027, month: 3, day: 28, hour: 2, minute: 30, zoneID: madrid)) { error in
+            guard case SoloScheduleError.nonexistentTime = error else {
+                return XCTFail("Expected a nonexistent local time, got \(error)")
+            }
+        }
+        XCTAssertThrowsError(try SoloTime(year: 2027, month: 10, day: 31, hour: 2, minute: 30, zoneID: madrid)) { error in
+            guard case SoloScheduleError.chooseOffset = error else {
+                return XCTFail("Expected an explicit offset choice, got \(error)")
+            }
+        }
+        let summer = try SoloTime(year: 2027, month: 10, day: 31, hour: 2, minute: 30, zoneID: madrid, offsetSeconds: 7200)
+        let winter = try SoloTime(year: 2027, month: 10, day: 31, hour: 2, minute: 30, zoneID: madrid, offsetSeconds: 3600)
+        XCTAssertEqual(try XCTUnwrap(winter.instant).timeIntervalSince(XCTUnwrap(summer.instant)), 3600)
+        XCTAssertEqual(try JSONDecoder().decode(SoloTime.self, from: JSONEncoder().encode(winter)), winter)
+    }
+
     func testMadridNoonAcrossDifferentUnitedStatesTransitionDates() throws {
         let newYork = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
         var viewer = SoloSchedule.utc
@@ -61,6 +78,35 @@ final class SoloScheduleTests: XCTestCase {
         let selected = SoloReminders.plan(Array(items.reversed()), now: now, authorized: true)
         XCTAssertEqual(selected.map { $0.0 }, Array(items[1...48]).map { $0.id })
         XCTAssertTrue(SoloReminders.plan(items, now: now, authorized: false).isEmpty)
+    }
+
+    func testWeeklyCompletionSkipAndEditSurviveRefreshAndExtendHorizon() throws {
+        let anchor = try SoloTime(year: 2027, month: 1, day: 1, hour: 12, minute: 0, zoneID: madrid)
+        let template = SoloItem(personID: UUID(), kind: .promise, action: "Book Friday ride", deadline: anchor)
+        var snapshot = SoloSnapshot()
+        snapshot.series.append(SoloSeries(template: template, anchor: anchor))
+        SoloSchedule.refresh(&snapshot, now: try XCTUnwrap(anchor.instant))
+        XCTAssertEqual(snapshot.items.count, 8)
+
+        var completed = try XCTUnwrap(snapshot.items.first { $0.occurrenceDate == "2027-01-01" })
+        completed.status = .completed
+        snapshot.save(completed)
+        SoloSchedule.skip(try XCTUnwrap(snapshot.items.first { $0.occurrenceDate == "2027-01-08" }), in: &snapshot)
+        var edited = try XCTUnwrap(snapshot.items.first { $0.occurrenceDate == "2027-01-15" })
+        edited.action = "Confirm Friday ride"
+        SoloSchedule.editOnce(edited, in: &snapshot)
+        snapshot = try JSONDecoder().decode(SoloSnapshot.self, from: JSONEncoder().encode(snapshot))
+        let later = try SoloTime(year: 2027, month: 1, day: 15, hour: 0, minute: 0, zoneID: madrid)
+        SoloSchedule.refresh(&snapshot, now: try XCTUnwrap(later.instant))
+
+        XCTAssertEqual(snapshot.items.first { $0.id == completed.id }, completed)
+        XCTAssertFalse(snapshot.items.contains { $0.occurrenceDate == "2027-01-08" })
+        let upcoming = snapshot.items.filter { $0.status == .open }.sorted { ($0.occurrenceDate ?? "") < ($1.occurrenceDate ?? "") }
+        XCTAssertEqual(upcoming.count, 8)
+        XCTAssertEqual(upcoming.first?.id, edited.id)
+        XCTAssertEqual(upcoming.first?.action, "Confirm Friday ride")
+        XCTAssertEqual(upcoming.dropFirst().first?.action, "Book Friday ride")
+        XCTAssertEqual(snapshot.series.first?.scheduledThrough, "2027-03-05")
     }
 
     func testDeadlineAndCallRemindersUseSeparateTimes() throws {

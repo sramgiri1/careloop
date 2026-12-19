@@ -48,6 +48,7 @@ struct SoloCaptureView: View {
     @EnvironmentObject private var workspace: SoloWorkspace
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @StateObject private var speech = SoloDictation()
     @State private var language = Locale.current.identifier
     @FocusState private var typing: Bool
@@ -122,6 +123,12 @@ struct SoloCaptureView: View {
                 Text("Unassigned").tag(nil as UUID?)
                 ForEach(active) { p in Text(workspace.snapshot.displayName(p.id)).tag(Optional(p.id)) }
             }
+            if dynamicTypeSize.isAccessibilitySize, let selected {
+                Text(workspace.snapshot.displayName(selected.id))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("Selected person: " + workspace.snapshot.displayName(selected.id))
+                    .accessibilityIdentifier("solo.selectedPerson")
+            }
             Button("Add person") { adding = true }
         }
     }
@@ -191,7 +198,9 @@ struct SoloCaptureView: View {
             }.pickerStyle(.segmented).onChange(of: kind) { _ in resetTiming() }
             TextField("Action or question", text: $action, axis: .vertical)
                 .focused($typing).accessibilityIdentifier("solo.action")
-            if kind == .promise { Toggle("I’m responsible", isOn: $mine) }
+            if kind == .promise {
+                Toggle("I’m responsible", isOn: $mine).accessibilityIdentifier("solo.responsible")
+            }
             Text("Use Ask for tentative plans and other people’s commitments.").font(.footnote)
         }
         if let selected, let kind {
@@ -357,13 +366,14 @@ private struct SoloWallInput: View {
 
     var body: some View {
         Section {
-            Toggle(title, isOn: $enabled)
+            Toggle(title, isOn: $enabled).accessibilityIdentifier("solo.timing." + title)
             if enabled {
                 Picker("Time zone", selection: $zone) {
                     ForEach(TimeZone.knownTimeZoneIdentifiers, id: \.self) { Text($0) }
                 }.pickerStyle(.navigationLink)
                 // A UTC-backed picker preserves impossible wall times for explicit validation.
                 DatePicker("Date", selection: $wall, displayedComponents: .date)
+                    .accessibilityIdentifier("solo.date." + title)
                     .environment(\.timeZone, SoloSchedule.utc.timeZone)
                 Toggle("Include time", isOn: $timed)
                 if timed {
