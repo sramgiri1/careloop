@@ -92,7 +92,9 @@ struct NewTaskView: View {
                         }
                     }
 
-                    if activeRecipients.count != 1 || activeRecipients.isEmpty { recipientCard }
+                    if activeRecipients.count == 1, let chosen = activeRecipients.first {
+                            Label(chosen.name, systemImage: "person.fill").font(.headline)
+                        } else { recipientCard }
                     priorityCard
                     if !activeRecipients.isEmpty && !availableAssignees.isEmpty { assigneeCard }
                     notesCard

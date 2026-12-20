@@ -577,6 +577,8 @@ final class CareLoopUITests: XCTestCase {
 
         tapQuickAction("quick-action-task-board", in: app)
         openNewTaskComposer(in: app)
+        let choice = app.buttons["board-create-for-r1"]
+        if choice.waitForExistence(timeout: 1) { choice.tap() }
         typeText(into: app.textFields["new-task-title-field"], text: recurringTaskTitle)
         XCTAssertTrue(app.buttons["task-mode-repeating-button"].waitForExistence(timeout: 5))
         app.buttons["task-mode-repeating-button"].tap()
@@ -658,6 +660,21 @@ final class CareLoopUITests: XCTestCase {
         _ = waitForStaticText(containing: "Robert", in: app, timeout: 8)
         tapQuickAction("quick-action-my-task-board", in: app)
         _ = waitForStaticText(containing: "Replace front door sensor battery", in: app, timeout: 10)
+    }
+
+    @MainActor
+    func test_plannerReceiverWeek() throws {
+        let app = launchApp(arguments: ["-careloop-ui-scenario", "organizer-home"])
+        tapQuickAction("receiver-summary-r1", in: app)
+        let week = app.segmentedControls.buttons["Week"]
+        XCTAssertTrue(week.waitForExistence(timeout: 6))
+        week.tap()
+        let next = app.buttons["board-week-next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        next.tap()
+        app.buttons["board-week-previous"].tap()
+        app.segmentedControls.buttons["List"].tap()
+        XCTAssertFalse(next.exists)
     }
 
     @MainActor
@@ -1095,6 +1112,8 @@ final class CareLoopUITests: XCTestCase {
         XCTAssertTrue(app.buttons["add-task-button"].waitForExistence(timeout: 5))
         app.buttons["add-task-button"].tap()
 
+        let choice = app.buttons["board-create-for-r1"]
+        if choice.waitForExistence(timeout: 1) { choice.tap() }
         typeText(into: app.textFields["new-task-title-field"], text: recurringTaskTitle)
         XCTAssertTrue(app.buttons["task-mode-repeating-button"].waitForExistence(timeout: 5))
         app.buttons["task-mode-repeating-button"].tap()
@@ -1144,6 +1163,8 @@ final class CareLoopUITests: XCTestCase {
 
         XCTAssertTrue(app.scrollViews["task-board-screen"].waitForExistence(timeout: 5))
         app.buttons["add-task-button"].tap()
+        let choice = app.buttons["board-create-for-r1"]
+        if choice.waitForExistence(timeout: 1) { choice.tap() }
         typeText(into: app.textFields["new-task-title-field"], text: recurringTaskTitle)
         app.buttons["task-mode-repeating-button"].tap()
         app.buttons["new-task-submit-button"].tap()

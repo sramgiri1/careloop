@@ -1,8 +1,20 @@
 import SwiftUI
+import UIKit
 
 struct CircleHomeView: View {
     @EnvironmentObject private var appState: AppState
 
+    var body: some View {
+        // Dispose the whole navigation stack, including presented task detail, on a scope change.
+        CircleHomeContent()
+            .id([appState.currentUser?.id, appState.activeCircle?.id, appState.userRole.rawValue])
+    }
+}
+
+private struct CircleHomeContent: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.scenePhase) private var phase
+    @State private var requestID = UUID()
     @State private var tasks: [CareTask] = []
     @State private var loading = true
     @State private var error: String?
@@ -92,11 +104,11 @@ struct CircleHomeView: View {
             .onChange(of: appState.pendingTaskId) { _ in
                 syncPendingTaskNavigation()
             }
-            .onChange(of: appState.activeCircle?.id) { _ in
-                Task {
-                    await loadTasks()
-                    syncPendingTaskNavigation()
-                }
+            .onChange(of: phase) { value in
+                if value == .active && !isCompletingNextTask { Task { await loadTasks() } }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                if !isCompletingNextTask { Task { await loadTasks() } }
             }
             .refreshable {
                 if let id = appState.activeCircle?.id, UITestScenario.current == nil {
@@ -112,15 +124,10 @@ struct CircleHomeView: View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 22) {
                 heroCard(circle: circle)
-                statsRow(circle: circle)
-                receiverSection
-                actionsSection(circle: circle)
                 previewSection
-                if let error {
-                    Text(error)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                }
+                if !loading && error == nil { receiverSection }
+                actionsSection(circle: circle)
+                if !loading && error == nil { statsRow(circle: circle) }
                 Spacer(minLength: 32)
             }
             .padding(18)
@@ -147,6 +154,8 @@ struct CircleHomeView: View {
                     if !laterReceiverTasks.isEmpty {
                         receiverTimelineSection
                     }
+                } else if error != nil {
+                    retryTasks
                 } else {
                     receiverEmptyState
                 }
@@ -179,11 +188,11 @@ struct CircleHomeView: View {
                         .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(.white)
                 }
-                .frame(width: 48, height: 48)
+                .frame(width: 44, height: 44)
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(circle.name)
-                        .font(.system(size: 20, weight: .bold, design: .rounded))
+                        .font(.headline)
                         .foregroundStyle(dark)
                     Text(isOrganizer ? "Care Circle dashboard" : "Your caregiver dashboard")
                         .font(.system(size: 13, weight: .medium, design: .rounded))
@@ -192,24 +201,8 @@ struct CircleHomeView: View {
                 Spacer()
             }
 
-            Text(circle.recipientDisplaySummary.isEmpty ? "This care circle is ready for coordination." : circle.recipientDisplaySummary)
-                .font(.system(size: 15, weight: .semibold, design: .rounded))
-                .foregroundStyle(dark)
-
-            HStack(spacing: 8) {
-                roleBadge
-                if let receiverProfile {
-                    premiumStatusIcon(for: receiverProfile, accessibilityIdentifier: "receiver-home-plan-badge")
-                }
-                labelChip(
-                    "\(activeRecipients.count) \(activeRecipients.count == 1 ? "care receiver" : "care receivers")",
-                    icon: "heart.fill",
-                    tint: rose,
-                    fill: rose.opacity(0.08)
-                )
-            }
         }
-        .padding(18)
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.white, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .shadow(color: .black.opacity(0.05), radius: 8, x: 0, y: 3)
@@ -257,7 +250,7 @@ struct CircleHomeView: View {
     private func statsRow(circle: CareCircle) -> some View {
         LazyVGrid(columns: twoColumns, spacing: 14) {
             if isOrganizer {
-                statCard("Due soon", value: "\(openTaskCount)", icon: "checklist", tint: blue)
+                statCard("Open tasks", value: "\(openTaskCount)", icon: "checklist", tint: blue)
                 statCard("Overdue", value: "\(overdueCount)", icon: "exclamationmark.circle.fill", tint: .red)
                 statCard("Completed", value: "\(completedTaskCount)", icon: "checkmark.circle.fill", tint: green)
                 statCard("Receivers", value: "\(activeRecipients.count)", icon: "heart.fill", tint: rose)
@@ -319,7 +312,7 @@ struct CircleHomeView: View {
 
     private func receiverCard(_ summary: ReceiverDashboardSummary) -> some View {
         NavigationLink {
-            CirclesView().environmentObject(appState)
+            CirclesView(initialRecipientID: summary.recipient.id).environmentObject(appState)
         } label: {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .top, spacing: 12) {
@@ -351,7 +344,7 @@ struct CircleHomeView: View {
 
                     VStack(alignment: .trailing, spacing: 6) {
                         premiumStatusIcon(for: summary.recipient, accessibilityIdentifier: "receiver-plan-badge-\(summary.recipient.id)")
-                        receiverCountChip("\(summary.openCount) open", tint: blue)
+                        receiverCountChip("\(summary.openCount + summary.overdueCount) open", tint: blue)
                         if summary.overdueCount > 0 {
                             receiverCountChip("\(summary.overdueCount) overdue", tint: .red)
                         }
@@ -480,8 +473,9 @@ struct CircleHomeView: View {
                 sectionHeader("Next Up")
                 Spacer()
                 Button { deepLinkToTaskBoard = true } label: {
-                    Text("Open task board")
-                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                    Text(loading || error != nil ? "Open task board" : "View all \(openTaskCount) open tasks")
+                        .font(.subheadline.bold())
+                        .frame(minHeight: 44)
                         .foregroundStyle(blue)
                 }
                 .accessibilityIdentifier("open-task-board-button")
@@ -496,6 +490,8 @@ struct CircleHomeView: View {
                     }
                     .padding(.vertical, 18)
                 }
+            } else if error != nil {
+                retryTasks
             } else if previewTasks.isEmpty {
                 homeShell {
                     VStack(alignment: .leading, spacing: 6) {
@@ -509,11 +505,27 @@ struct CircleHomeView: View {
                     .padding(18)
                 }
             } else {
+                let preview = previewTasks
+                if isCaregiver {
+                    Text(myAssignedCount == 0 ? "Other visible tasks" : "Assigned to me")
+                        .font(.subheadline.bold())
+                }
                 homeShell {
                     VStack(spacing: 0) {
-                        ForEach(Array(previewTasks.enumerated()), id: \.element.id) { index, task in
-                            previewRow(task)
-                            if index < previewTasks.count - 1 {
+                        ForEach(Array(preview.enumerated()), id: \.element.id) { index, task in
+                            NavigationLink {
+                                TaskDetailView(task: task, onUpdate: applyTaskUpdate, onDelete: {
+                                    guard task.circleId == activeCircle?.id else { return }
+                                    tasks.removeAll { $0.id == task.id }
+                                    persistTaskUpdates()
+                                })
+                                .environmentObject(appState)
+                            } label: {
+                                previewRow(task)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("next-up-\(task.id)")
+                            if index < preview.count - 1 {
                                 Divider().padding(.leading, 54)
                             }
                         }
@@ -625,14 +637,28 @@ struct CircleHomeView: View {
         }
     }
 
-    private var previewTasks: [CareTask] {
-        let openTasks = tasks.filter { $0.status != .done && $0.status != .skipped }
-        if isCaregiver {
-            let myId = appState.currentUser?.id ?? ""
-            let assigned = openTasks.filter { $0.assigneeId == myId }
-            return CircleHomePolicy.remainingOpenTasks(after: nil, in: assigned.isEmpty ? openTasks : assigned, limit: 3)
+    private var retryTasks: some View {
+        VStack(alignment: .leading) {
+            Text("Tasks unavailable. Check your connection and try again.")
+                .font(.subheadline)
+            Button("Retry") { Task { await loadTasks() } }
+                .frame(minHeight: 44)
         }
-        return CircleHomePolicy.remainingOpenTasks(after: nil, in: openTasks, limit: 3)
+    }
+
+    private var previewTasks: [CareTask] {
+        let openTasks = PlannerOrder.open(tasks)
+        if isCaregiver, let userID = appState.currentUser?.id {
+            let assigned = openTasks.filter { $0.assigneeId == userID }
+            if !assigned.isEmpty { return Array(assigned.prefix(3)) }
+        }
+        return Array(openTasks.prefix(3))
+    }
+
+    private func previewOwner(_ task: CareTask) -> String {
+        guard let owner = task.assigneeId else { return "Unassigned" }
+        if owner == appState.currentUser?.id { return "You" }
+        return task.assignee?.name ?? activeCircle?.members?.first(where: { $0.userId == owner })?.user?.name ?? "Assigned"
     }
 
     private func previewRow(_ task: CareTask) -> some View {
@@ -648,23 +674,16 @@ struct CircleHomeView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(task.title)
-                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .font(.headline)
                     .foregroundStyle(dark)
-                    .lineLimit(1)
-
-                HStack(spacing: 5) {
-                    if let recipient = task.recipient?.name {
-                        Text(recipient)
-                            .font(.system(size: 12, weight: .medium, design: .rounded))
-                            .foregroundStyle(mid)
-                        Text("·").foregroundStyle(.quaternary)
-                    }
-                    if let dueAt = task.dueAt {
-                        Text(dueLabel(for: dueAt))
-                            .font(.system(size: 12, weight: .medium, design: .rounded))
-                            .foregroundStyle(task.isOverdue ? .red : mid)
-                    }
-                }
+                let receiver = task.recipient?.name ?? activeRecipients.first(where: { $0.id == task.recipientId })?.name
+                let owner = previewOwner(task)
+                Text(receiver.map { "\($0) · \(owner)" } ?? owner)
+                    .font(.subheadline)
+                    .foregroundStyle(dark)
+                Text(task.dueAt.map { dueLabel(for: $0) } ?? "Anytime")
+                    .font(.subheadline)
+                    .foregroundStyle(task.isOverdue ? Color.red : dark)
             }
             Spacer()
         }
@@ -860,7 +879,7 @@ struct CircleHomeView: View {
     }
 
     private var openTaskCount: Int {
-        tasks.filter { $0.status != .done && $0.status != .skipped && !$0.isOverdue }.count
+        tasks.filter { $0.status != .done && $0.status != .skipped }.count
     }
 
     private var overdueCount: Int {
@@ -877,11 +896,11 @@ struct CircleHomeView: View {
     }
 
     private func dueLabel(for date: Date) -> String {
-        if date < Date() { return "Overdue" }
+        if date < Date() { return "Overdue · \(date.formatted(date: .abbreviated, time: .shortened))" }
         if Calendar.current.isDateInToday(date) {
             return "Today · \(date.formatted(date: .omitted, time: .shortened))"
         }
-        if Calendar.current.isDateInTomorrow(date) { return "Tomorrow" }
+        if Calendar.current.isDateInTomorrow(date) { return "Tomorrow · \(date.formatted(date: .omitted, time: .shortened))" }
         return date.formatted(date: .abbreviated, time: .shortened)
     }
 
@@ -902,6 +921,7 @@ struct CircleHomeView: View {
             } else {
                 updatedTask = try await APIClient.shared.updateTaskStatus(circleId: circleId, taskId: task.id, status: .done)
             }
+            guard appState.activeCircle?.id == circleId else { return }
             applyTaskUpdate(updatedTask)
         } catch {
             self.error = error.localizedDescription
@@ -909,17 +929,25 @@ struct CircleHomeView: View {
     }
 
     private func applyTaskUpdate(_ updatedTask: CareTask) {
+        guard updatedTask.circleId == activeCircle?.id else { return }
         tasks = tasks.map { existing in
             existing.id == updatedTask.id ? updatedTask : existing
         }
 
+        persistTaskUpdates()
+    }
+
+    private func persistTaskUpdates() {
         if var circle = appState.activeCircle {
             circle.tasks = tasks
             appState.attachCircle(circle)
         }
     }
 
+    @MainActor
     private func loadTasks() async {
+        let id = UUID()
+        requestID = id
         if let seededTasks = appState.activeCircle?.tasks, UITestScenario.current != nil {
             tasks = seededTasks
             loading = false
@@ -936,8 +964,12 @@ struct CircleHomeView: View {
         loading = true
         error = nil
         do {
-            tasks = try await APIClient.shared.fetchTasks(circleId: circleId)
+            let fetched = try await APIClient.shared.fetchTasks(circleId: circleId)
+            guard requestID == id, circleId == activeCircle?.id else { return }
+            tasks = fetched
         } catch {
+            guard requestID == id, circleId == activeCircle?.id else { return }
+            tasks = []
             self.error = error.localizedDescription
         }
         loading = false

@@ -1,4 +1,25 @@
 import SwiftUI
+import Combine
+
+enum BoardWeek {
+    static func days(containing date: Date, calendar: Calendar) -> [Date] {
+        guard let start = calendar.dateInterval(of: .weekOfYear, for: date)?.start else { return [] }
+        return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
+            .map { calendar.startOfDay(for: $0) }
+    }
+
+    static func agenda(_ tasks: [CareTask], days: [Date], now: Date, calendar: Calendar) -> [Date: [CareTask]] {
+        let included = Set(days)
+        var result: [Date: [CareTask]] = [:]
+        for task in PlannerOrder.open(tasks) {
+            guard let due = task.dueAt, due >= now else { continue }
+            let day = calendar.startOfDay(for: due)
+            if included.contains(day) { result[day, default: []].append(task) }
+        }
+        return result
+    }
+}
+
 
 struct CirclesView: View {
     @EnvironmentObject var appState: AppState
@@ -14,6 +35,36 @@ struct CirclesView: View {
     @State private var selectedTask:       CareTask?
     @State private var highlightedTaskId:  String?
     @State private var selectedRecipient   = "all"
+
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var weekMode = false
+    @State private var weekOffset = 0
+    @State private var focusedDay: Date?
+    @State private var now = Date()
+    @State private var loadToken = UUID()
+    @State private var chooseRecipient = false
+    @State private var creationRecipientID: String?
+    private let minute = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
+
+    init(initialRecipientID: String? = nil) {
+        _selectedRecipient = State(initialValue: initialRecipientID ?? "all")
+    }
+
+    private var context: [String] { [userId, appState.activeCircle?.id ?? ""] }
+    private var receivers: [CareRecipient] { appState.activeCircle?.recipients ?? [] }
+    private var eligibleReceivers: [CareRecipient] { TaskWorkflowPolicy.activeRecipients(receivers) }
+
+    private func beginNewTask() {
+        if selectedRecipient != "all" {
+            creationRecipientID = selectedRecipient
+        } else if eligibleReceivers.count > 1 {
+            chooseRecipient = true
+            return
+        } else {
+            creationRecipientID = eligibleReceivers.first?.id ?? receivers.first?.id
+        }
+        showNewTask = true
+    }
 
     // MARK: – Design tokens
     private let teal  = Color(red: 0.16, green: 0.80, blue: 0.72)
@@ -61,15 +112,25 @@ struct CirclesView: View {
                     .environmentObject(appState)
                 }
             }
+            .confirmationDialog("Choose a care receiver", isPresented: $chooseRecipient, titleVisibility: .visible) {
+                ForEach(eligibleReceivers) { recipient in
+                    Button(recipient.name) {
+                        creationRecipientID = recipient.id
+                        showNewTask = true
+                    }
+                    .accessibilityIdentifier("board-create-for-\(recipient.id)")
+                }
+            }
             .sheet(isPresented: $showNewTask, onDismiss: { Task { await loadTasks() } }) {
                 if let circle = appState.activeCircle, let user = appState.currentUser {
                     NewTaskView(
                         circleId:   circle.id,
                         creatorId:  user.id,
                         members:    circle.members ?? [],
-                        recipients: circle.recipients ?? [],
+                        recipients: receivers.filter { $0.id == creationRecipientID },
                         isAdmin:    appState.userRole == .admin,
                         onCreated:  { created in
+                            guard created.circleId == appState.activeCircle?.id, user.id == userId else { return }
                             tasks.insert(created, at: 0)
                             if created.dueAt != nil && !askedForPush && UITestScenario.current == nil {
                                 showPermissionSheet = true
@@ -95,19 +156,45 @@ struct CirclesView: View {
         .task { await loadTasks() }
         .onAppear {
             if appState.shouldPromptNewTask {
-                showNewTask = true
+                beginNewTask()
                 appState.consumeNewTaskPrompt()
             }
         }
         .onChange(of: appState.shouldPromptNewTask) { shouldPrompt in
-            if shouldPrompt { showNewTask = true; appState.consumeNewTaskPrompt() }
+            if shouldPrompt { beginNewTask(); appState.consumeNewTaskPrompt() }
         }
         .onChange(of: appState.pendingTaskId) { _ in syncDeepLink() }
         .onChange(of: tasks) { _ in syncDeepLink() }
-        .onChange(of: appState.activeCircle?.id) { _ in
-            selectedRecipient = "all"
+        .onReceive(minute) { tick in updateClock(tick) }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            updateClock(Date())
+            focusedDay = nil
+        }
+        .onChange(of: scenePhase) { phase in
+            guard phase == .active else { return }
+            updateClock(Date())
             Task { await loadTasks() }
         }
+        .onChange(of: context) { _ in
+            selectedRecipient = "all"
+            selectedTask = nil
+            tasks = []
+            weekMode = false
+            weekOffset = 0
+            focusedDay = nil
+            chooseRecipient = false
+            showNewTask = false
+            showSettings = false
+            showMembers = false
+            highlightedTaskId = nil
+            loading = true
+            Task { await loadTasks() }
+        }
+    }
+
+    private func updateClock(_ tick: Date) {
+        if !Calendar.current.isDate(now, inSameDayAs: tick) { focusedDay = nil }
+        now = tick
     }
 
     // MARK: – Toolbar
@@ -133,7 +220,7 @@ struct CirclesView: View {
             }
         }
         ToolbarItem(placement: .primaryAction) {
-            Button { showNewTask = true } label: {
+            Button { beginNewTask() } label: {
                 Image(systemName: "plus")
             }
             .accessibilityIdentifier("add-task-button")
@@ -154,21 +241,33 @@ struct CirclesView: View {
                             .padding(.horizontal, 16)
                     }
 
-                    if let err = error {
-                        Text(err)
-                            .font(.footnote).foregroundStyle(.red)
-                            .padding(.horizontal, 16)
+                    Picker("Task board view", selection: $weekMode) {
+                        Text("List").tag(false)
+                        Text("Week").tag(true)
                     }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("task-board-mode")
+                    .padding(.horizontal, 16)
 
-                    boardSection("Overdue",  tasks: overdueSection,  color: .red)
-                    boardSection("Today",    tasks: todaySection,     color: teal)
-                    boardSection("Upcoming", tasks: upcomingSection,  color: blue)
-                    boardSection("Anytime",  tasks: noDateSection,    color: Color(red: 0.43, green: 0.50, blue: 0.60))
-                    boardSection("Completed", tasks: completedSection, color: green)
+                    if let err = error {
+                        VStack(alignment: .leading) {
+                            Text(err).font(.footnote).foregroundStyle(.red)
+                            Button("Retry") { Task { await loadTasks() } }.frame(minHeight: 44)
+                        }.padding(.horizontal, 16)
+                    } else {
+                        if weekMode { weekAgenda }
 
-                    if allEmpty {
-                        emptyStateView
-                            .padding(.horizontal, 16)
+                        boardSection("Overdue", tasks: overdueSection, color: .red)
+                        if !weekMode {
+                            boardSection("Today", tasks: todaySection, color: teal)
+                            boardSection("Upcoming", tasks: upcomingSection, color: blue)
+                        }
+                        boardSection("Anytime", tasks: noDateSection, color: .secondary)
+                        boardSection("Completed", tasks: completedSection, color: green)
+
+                        if filteredTasks.isEmpty && !weekMode {
+                            emptyStateView.padding(.horizontal, 16)
+                        }
                     }
 
                     Spacer(minLength: 32)
@@ -187,6 +286,78 @@ struct CirclesView: View {
                 }
             }
         }
+    }
+
+    private var days: [Date] {
+        let calendar = Calendar.current
+        let anchor = calendar.date(byAdding: .weekOfYear, value: weekOffset, to: now) ?? now
+        return BoardWeek.days(containing: anchor, calendar: calendar)
+    }
+
+    private func moveWeek(_ delta: Int) {
+        weekOffset += delta
+        focusedDay = nil
+    }
+
+    private var weekAgenda: some View {
+        let dates = days
+        let rows = BoardWeek.agenda(filteredTasks, days: dates, now: now, calendar: .current)
+        let visible = dates.filter { focusedDay == nil || $0 == focusedDay }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Button { moveWeek(-1) } label: {
+                    Image(systemName: "chevron.left").frame(width: 44, height: 44)
+                }.accessibilityLabel("Previous week").accessibilityIdentifier("board-week-previous")
+                Spacer()
+                Button("This week") { weekOffset = 0; focusedDay = nil }.frame(minHeight: 44)
+                Spacer()
+                Button { moveWeek(1) } label: {
+                    Image(systemName: "chevron.right").frame(width: 44, height: 44)
+                }.accessibilityLabel("Next week").accessibilityIdentifier("board-week-next")
+            }.padding(.horizontal, 16)
+
+            if let first = dates.first, let last = dates.last {
+                Text("\(first.formatted(date: .abbreviated, time: .omitted)) – \(last.formatted(date: .abbreviated, time: .omitted))")
+                    .font(.headline).padding(.horizontal, 16)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    ForEach(dates, id: \.self) { day in
+                        dayButton(day, count: rows[day]?.count ?? 0)
+                    }
+                }.padding(.horizontal, 16)
+            }.accessibilityIdentifier("board-week-agenda")
+
+            if visible.allSatisfy({ rows[$0] == nil }) {
+                Text(focusedDay == nil ? "No upcoming tasks this week." : "No upcoming tasks this day.")
+                    .foregroundStyle(.secondary).padding(.horizontal, 16)
+            }
+            ForEach(visible, id: \.self) { day in
+                boardSection(day.formatted(date: .complete, time: .omitted), tasks: rows[day] ?? [], color: blue)
+            }
+            Button("Show all dates") { focusedDay = nil; weekMode = false }
+                .frame(minHeight: 44).padding(.horizontal, 16)
+                .accessibilityIdentifier("board-all-dates")
+        }
+    }
+
+    private func dayButton(_ day: Date, count: Int) -> some View {
+        let selected = day == focusedDay
+        return Button { focusedDay = selected ? nil : day } label: {
+            VStack {
+                Text(day.formatted(.dateTime.weekday(.abbreviated)))
+                Text(day.formatted(.dateTime.day())).bold()
+                Text("\(count)").font(.caption)
+            }
+            .frame(minWidth: 44, minHeight: 64)
+            .foregroundStyle(selected ? Color.white : Color.primary)
+            .background(selected ? Color.indigo : Color(uiColor: .secondarySystemGroupedBackground),
+                        in: RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(day.formatted(date: .complete, time: .omitted))
+        .accessibilityValue("\(count) upcoming")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     // MARK: – Circle header card
@@ -282,6 +453,9 @@ struct CirclesView: View {
                 .overlay(Capsule().stroke(Color(red: 0.84, green: 0.89, blue: 0.95), lineWidth: active ? 0 : 1.5))
         }
         .buttonStyle(.plain)
+        .frame(minHeight: 44)
+        .accessibilityIdentifier("board-receiver-\(id)")
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     // MARK: – Board sections
@@ -376,7 +550,7 @@ struct CirclesView: View {
             Text("No tasks yet")
                 .font(.system(size: 18, weight: .bold, design: .rounded))
                 .foregroundStyle(dark)
-            Text("Tap + to add the first task for this care circle.")
+            Text("Tap + to add a task.")
                 .font(.system(size: 14, weight: .medium, design: .rounded))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -395,31 +569,25 @@ struct CirclesView: View {
     }
 
     private var activeTasks: [CareTask] {
-        filteredTasks.filter { $0.status != .done && $0.status != .skipped }
+        PlannerOrder.open(filteredTasks)
     }
 
     private var overdueSection: [CareTask] {
-        activeTasks
-            .filter { $0.isOverdue }
-            .sorted { ($0.dueAt ?? .distantFuture) < ($1.dueAt ?? .distantFuture) }
+        activeTasks.filter { ($0.dueAt ?? .distantFuture) < now }
     }
 
     private var todaySection: [CareTask] {
-        activeTasks
-            .filter { task in
-                guard let d = task.dueAt else { return false }
-                return Calendar.current.isDateInToday(d) && !task.isOverdue
-            }
-            .sorted { ($0.dueAt ?? .distantFuture) < ($1.dueAt ?? .distantFuture) }
+        activeTasks.filter { task in
+            guard let due = task.dueAt else { return false }
+            return due >= now && Calendar.current.isDate(due, inSameDayAs: now)
+        }
     }
 
     private var upcomingSection: [CareTask] {
-        activeTasks
-            .filter { task in
-                guard let d = task.dueAt else { return false }
-                return d > Date() && !Calendar.current.isDateInToday(d)
-            }
-            .sorted { ($0.dueAt ?? .distantFuture) < ($1.dueAt ?? .distantFuture) }
+        activeTasks.filter { task in
+            guard let due = task.dueAt else { return false }
+            return due >= now && !Calendar.current.isDate(due, inSameDayAs: now)
+        }
     }
 
     private var noDateSection: [CareTask] {
@@ -432,11 +600,6 @@ struct CirclesView: View {
         filteredTasks
             .filter { $0.status == .done || $0.status == .skipped }
             .sorted { ($0.completedAt ?? .distantPast) > ($1.completedAt ?? .distantPast) }
-    }
-
-    private var allEmpty: Bool {
-        overdueSection.isEmpty && todaySection.isEmpty &&
-        upcomingSection.isEmpty && noDateSection.isEmpty && completedSection.isEmpty
     }
 
     // MARK: – Role-based permissions
@@ -476,20 +639,39 @@ struct CirclesView: View {
 
     // MARK: – Data operations
 
+    @MainActor
     private func loadTasks() async {
-        if let seededTasks = appState.activeCircle?.tasks, UITestScenario.current != nil {
-            tasks = seededTasks
-            loading = false
-            error = nil
-            return
-        }
-        guard let circleId = appState.activeCircle?.id else {
+        let scope = context
+        let token = UUID()
+        loadToken = token
+        loading = true
+        error = nil
+        guard let circle = appState.activeCircle else {
             tasks = []; loading = false; return
         }
-        loading = true; error = nil
-        do { tasks = try await APIClient.shared.fetchTasks(circleId: circleId) }
-        catch { self.error = error.localizedDescription }
+        do {
+            let result: [CareTask]
+            if let seeded = circle.tasks, UITestScenario.current != nil {
+                result = seeded
+            } else {
+                result = try await APIClient.shared.fetchTasks(circleId: circle.id)
+            }
+            guard context == scope, loadToken == token else { return }
+            tasks = result.filter { $0.circleId == circle.id }
+            if let selected = selectedTask, !tasks.contains(where: { $0.id == selected.id }) {
+                selectedTask = nil
+            }
+            if selectedRecipient != "all", !receivers.contains(where: { $0.id == selectedRecipient }) {
+                selectedRecipient = "all"
+            }
+        } catch {
+            guard context == scope, loadToken == token else { return }
+            tasks = []
+            selectedTask = nil
+            self.error = "Couldn’t refresh the task board."
+        }
         loading = false
+        syncDeepLink()
     }
 
     private func toggle(_ task: CareTask) async {
@@ -514,8 +696,12 @@ struct CirclesView: View {
 
     private func deleteTask(_ task: CareTask) async {
         guard let circleId = appState.activeCircle?.id else { return }
-        try? await APIClient.shared.deleteTask(circleId: circleId, taskId: task.id)
-        removeFromList(task)
+        do {
+            try await APIClient.shared.deleteTask(circleId: circleId, taskId: task.id)
+            removeFromList(task)
+        } catch {
+            if circleId == appState.activeCircle?.id { await loadTasks() }
+        }
     }
 
     private func updateInList(_ task: CareTask) {
@@ -590,12 +776,13 @@ struct CirclesView: View {
     }
 
     private func syncDeepLink() {
-        guard let id = appState.pendingTaskId,
+        guard !loading, error == nil, let id = appState.pendingTaskId,
               appState.pendingTaskCircleId == nil || appState.pendingTaskCircleId == appState.activeCircle?.id,
               let task = tasks.first(where: { $0.id == id }) else { return }
-        if multipleRecipients, let recipientId = task.recipientId {
-            selectedRecipient = recipientId
-        }
+        guard task.circleId == appState.activeCircle?.id else { return }
+        weekMode = false
+        focusedDay = nil
+        selectedRecipient = multipleRecipients ? task.recipientId ?? "all" : "all"
         highlightedTaskId = task.id
         appState.consumePendingTask()
     }

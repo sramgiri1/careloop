@@ -1153,3 +1153,28 @@ final class CircleHomePolicyTests: XCTestCase {
         XCTAssertEqual(summaries.first(where: { $0.recipient.id == "r1" })?.supportingCaregiverCount, 2)
     }
 }
+
+final class PlannerTests: XCTestCase {
+    func testOpenOrderAndExclusions() {
+        let date = Date()
+        func task(_ id: String, _ due: Date?, _ status: TaskStatus = .pending) -> CareTask {
+            CareTask(id: id, title: id, notes: nil, dueAt: due, status: status, priority: .normal,
+                     completedAt: nil, archivedAt: nil, circleId: "circle", creatorId: "owner",
+                     assigneeId: "owner", assignee: nil)
+        }
+        let rows = [task("d", nil), task("z", date, .skipped), task("b", date),
+                    task("c", date, .done), task("a", date), task("past", date.addingTimeInterval(-1))]
+        XCTAssertEqual(PlannerOrder.open(rows).map(\.id), ["past", "a", "b", "d"])
+    }
+
+    func testLocalWeekAcrossClockChange() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.firstWeekday = 2
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        let date = try XCTUnwrap(calendar.date(from: DateComponents(year: 2027, month: 3, day: 14)))
+        let dates = BoardWeek.days(containing: date, calendar: calendar)
+        XCTAssertEqual(dates.map { calendar.component(.day, from: $0) }, Array(8...14))
+        XCTAssertEqual(Set(dates).count, 7)
+        XCTAssertTrue(dates.allSatisfy { $0 == calendar.startOfDay(for: $0) })
+    }
+}
