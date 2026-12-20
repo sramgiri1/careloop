@@ -219,6 +219,7 @@ model PremiumUpgradeRequest {
 }
 
 model Task {
+  plannerCommand String? @unique
   id                  String              @id @default(cuid())
   title               String
   notes               String?

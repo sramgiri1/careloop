@@ -304,6 +304,14 @@ private struct CircleHomeContent: View {
                 VStack(spacing: 12) {
                     ForEach(receiverSummaries) { summary in
                         receiverCard(summary)
+                        if summary.recipient.isActiveForTasks {
+                            NavigationLink {
+                                PrepareCallView(receiver: summary.recipient)
+                            } label: {
+                                Label("Prepare for call · " + summary.recipient.name, systemImage: "phone")
+                                    .frame(minHeight: 44)
+                            }.accessibilityIdentifier("prepare-call-" + summary.recipient.id)
+                        }
                     }
                 }
             }

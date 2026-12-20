@@ -30,10 +30,12 @@
 		A1B2C3D4E5F6A7B8C9D0E1F2 /* WelcomeCardsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C3D4E5F6A7B8C9D0E1F2A3 /* WelcomeCardsView.swift */; };
 		55F5BD48C86BD264FAA6FC23 /* Circle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B72BA44CCF46770F3B90E5B /* Circle.swift */; };
 		C0A1B2C3D4E5F60718293A4F /* CircleHomePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A1B2C3D4E5F60718293A50 /* CircleHomePolicy.swift */; };
+		7D351366F15BE0668C52D94C /* CallJournal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7490406AA7D119B949CEE4B1 /* CallJournal.swift */; };
 		C0A1B2C3D4E5F60718293A4B /* TaskWorkflowPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A1B2C3D4E5F60718293A4C /* TaskWorkflowPolicy.swift */; };
 		69BAC329D8BEE07EE2F77710 /* RecipientManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBDD00D4C4E5E17BF29935F8 /* RecipientManagementView.swift */; };
 		6B4110389AD3A59757FBE195 /* Task.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE0C5318EFFB8BD80363344D /* Task.swift */; };
 		7CD08FF40B1F4400EA1EA4E7 /* CircleHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9B8B0791DA4FC25D9F45F52 /* CircleHomeView.swift */; };
+		E341BEB3DB2E662A90C48106 /* PrepareCallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A52DC08FA428992DAAF2E5BA /* PrepareCallView.swift */; };
 		7CE66F34F11C1077CF1F3ED0 /* CircleSwitcherView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFAF636FD365B6D7163CC26F /* CircleSwitcherView.swift */; };
 		80D0B387910B5E7DE427A3FB /* SocialAuthSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EC7A865339EBDA7F92B73D0 /* SocialAuthSession.swift */; };
 		F1A2B3C4D5E6F7A8B9C0D1E2 /* SubscriptionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2A3B4C5D6E7F8A9B0C1D2E3 /* SubscriptionManager.swift */; };
@@ -42,6 +44,7 @@
 		81B35252A62C27A7BDC95AFF /* CirclesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7C0D975CD195EAF2A9C2A00 /* CirclesView.swift */; };
 		8F0527DB2A9DFE16C48905B9 /* KeychainStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35584B07923197FF6059639C /* KeychainStoreTests.swift */; };
 		979CBA5198E7E79DFA92AAD9 /* ModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48875F6C0BEE7501982A7C52 /* ModelTests.swift */; };
+		137A1364CC328F70A59A3DED /* CallJournalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B28DB4FE367F755BB638C5B2 /* CallJournalTests.swift */; };
 		A32AA363606FA6FDAE332DF0 /* Insights.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7149EB945E6F752F84F0095 /* Insights.swift */; };
 		C375ABFE2220A5889A622BDE /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79AE64AED3E2BCE27476795E /* OnboardingView.swift */; };
 		C42A7475E324FD1C0E58500E /* CareLoopApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EB81C72F8FF200E683C051B /* CareLoopApp.swift */; };
@@ -91,6 +94,7 @@
 		3E9AF4A2FE132B03AA630746 /* TaskRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskRowView.swift; sourceTree = "<group>"; };
 		4D9AE3A4B9F24C1D8E5F6A70 /* LegalTermsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegalTermsView.swift; sourceTree = "<group>"; };
 		48875F6C0BEE7501982A7C52 /* ModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelTests.swift; sourceTree = "<group>"; };
+		B28DB4FE367F755BB638C5B2 /* CallJournalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallJournalTests.swift; sourceTree = "<group>"; };
 		5492BE062444FDAA36C4E975 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		610230C8D75FA1563949BF79 /* TaskWeekdayPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskWeekdayPicker.swift; sourceTree = "<group>"; };
 		6279EF7C105F8E42CFD7FEF4 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -98,6 +102,7 @@
 		79AE64AED3E2BCE27476795E /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 		7B72BA44CCF46770F3B90E5B /* Circle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Circle.swift; sourceTree = "<group>"; };
 		C0A1B2C3D4E5F60718293A50 /* CircleHomePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CircleHomePolicy.swift; sourceTree = "<group>"; };
+		7490406AA7D119B949CEE4B1 /* CallJournal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallJournal.swift; sourceTree = "<group>"; };
 		C0A1B2C3D4E5F60718293A4C /* TaskWorkflowPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskWorkflowPolicy.swift; sourceTree = "<group>"; };
 		C0A1B2C3D4E5F60718293A4E /* UITestScenario.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UITestScenario.swift; sourceTree = "<group>"; };
 		7EC7A865339EBDA7F92B73D0 /* SocialAuthSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialAuthSession.swift; sourceTree = "<group>"; };
@@ -118,6 +123,7 @@
 		EEAF327186C063AB348DE7A2 /* TaskDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskDetailView.swift; sourceTree = "<group>"; };
 		EFAF636FD365B6D7163CC26F /* CircleSwitcherView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CircleSwitcherView.swift; sourceTree = "<group>"; };
 		F9B8B0791DA4FC25D9F45F52 /* CircleHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CircleHomeView.swift; sourceTree = "<group>"; };
+		A52DC08FA428992DAAF2E5BA /* PrepareCallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrepareCallView.swift; sourceTree = "<group>"; };
 		FE0C5318EFFB8BD80363344D /* Task.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Task.swift; sourceTree = "<group>"; };
 		F6A7B8C9D0E1F2A3B4C5D6E7 /* SubscriptionManagerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionManagerTests.swift; sourceTree = "<group>"; };
 		F2A3B4C5D6E7F8A9B0C1D2E3 /* SubscriptionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionManager.swift; sourceTree = "<group>"; };
@@ -185,6 +191,7 @@
 			children = (
 				35584B07923197FF6059639C /* KeychainStoreTests.swift */,
 				48875F6C0BEE7501982A7C52 /* ModelTests.swift */,
+				B28DB4FE367F755BB638C5B2 /* CallJournalTests.swift */,
 				E50551CBA05F03818DF86C5C /* OnboardingValidationTests.swift */,
 				F6A7B8C9D0E1F2A3B4C5D6E7 /* SubscriptionManagerTests.swift */,
 			);
@@ -204,6 +211,7 @@
 			children = (
 				AA22BB33CC44DD55EE66FF77 /* ActivityFeedView.swift */,
 				F9B8B0791DA4FC25D9F45F52 /* CircleHomeView.swift */,
+				A52DC08FA428992DAAF2E5BA /* PrepareCallView.swift */,
 				EB0614C244F2B7588F1E1632 /* CircleListView.swift */,
 				39D6C26D64630BE25AA573CA /* CircleSettingsView.swift */,
 				D7C0D975CD195EAF2A9C2A00 /* CirclesView.swift */,
@@ -269,6 +277,7 @@
 			children = (
 				7B72BA44CCF46770F3B90E5B /* Circle.swift */,
 				C0A1B2C3D4E5F60718293A50 /* CircleHomePolicy.swift */,
+				7490406AA7D119B949CEE4B1 /* CallJournal.swift */,
 				D7149EB945E6F752F84F0095 /* Insights.swift */,
 				FE0C5318EFFB8BD80363344D /* Task.swift */,
 				C0A1B2C3D4E5F60718293A4C /* TaskWorkflowPolicy.swift */,
@@ -438,6 +447,7 @@
 			files = (
 				8F0527DB2A9DFE16C48905B9 /* KeychainStoreTests.swift in Sources */,
 				979CBA5198E7E79DFA92AAD9 /* ModelTests.swift in Sources */,
+				137A1364CC328F70A59A3DED /* CallJournalTests.swift in Sources */,
 				2DEF09A8C47BCE62560AA5BC /* OnboardingValidationTests.swift in Sources */,
 				F5A6B7C8D9E0F1A2B3C4D5E6 /* SubscriptionManagerTests.swift in Sources */,
 			);
@@ -465,7 +475,9 @@
 				43F1A5B6C7D8E9F001122334 /* DemoLaunchSession.swift in Sources */,
 				55F5BD48C86BD264FAA6FC23 /* Circle.swift in Sources */,
 				C0A1B2C3D4E5F60718293A4F /* CircleHomePolicy.swift in Sources */,
+				7D351366F15BE0668C52D94C /* CallJournal.swift in Sources */,
 				7CD08FF40B1F4400EA1EA4E7 /* CircleHomeView.swift in Sources */,
+				E341BEB3DB2E662A90C48106 /* PrepareCallView.swift in Sources */,
 				E386E4972F40C58E405240AB /* CircleListView.swift in Sources */,
 				CE804BA91DB6FBF4542A1796 /* CircleSettingsView.swift in Sources */,
 				7CE66F34F11C1077CF1F3ED0 /* CircleSwitcherView.swift in Sources */,
