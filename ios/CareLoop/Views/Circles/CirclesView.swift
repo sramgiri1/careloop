@@ -253,6 +253,16 @@ struct CirclesView: View {
                         }.padding(.horizontal, 16)
                     } else {
                         if weekMode { weekAgenda }
+                        HStack {
+                            NavigationLink {
+                                AppointmentView(tasks: filteredTasks, receiverID: selectedRecipient == "all" ? nil : selectedRecipient)
+                            } label: { Label("Appointments", systemImage: "calendar") }
+                            Spacer()
+                            NavigationLink {
+                                HandoffInbox(tasks: tasks, onChange: { Task { await loadTasks() } })
+                            } label: { Label("Help requests", systemImage: "person.2") }
+                        }
+                        .font(.subheadline).frame(minHeight: 44).padding(.horizontal, 16)
 
                         boardSection("Overdue", tasks: overdueSection, color: .red)
                         if !weekMode {

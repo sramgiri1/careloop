@@ -190,6 +190,25 @@ struct TaskDetailView: View {
                     commentsLink
                 }
 
+                if !isEditing && !isTaskBlocked && appState.userRole != .recipient &&
+                    task.recurrenceFrequency == .none && task.seriesId == nil &&
+                    task.assigneeId != nil && task.status != .done && task.status != .skipped {
+                    NavigationLink {
+                        HandoffView(task: task) {
+                            Task {
+                                do {
+                                    let rows = try await APIClient.shared.fetchTasks(circleId: task.circleId)
+                                    guard let current = rows.first(where: { $0.id == task.id }) else {
+                                        dismiss()
+                                        return
+                                    }
+                                    task = current
+                                    onUpdate(current)
+                                } catch { dismiss() }
+                            }
+                        }
+                    } label: { Label("Help and coverage", systemImage: "person.2").frame(minHeight: 44) }
+                }
                 if !isTaskBlocked && canDelete { deleteButton }
 
                 if let error {

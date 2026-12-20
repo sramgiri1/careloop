@@ -14,3 +14,37 @@ jobs:
         with:
           persist-credentials: false
       - run: bash scripts/check-planner.sh
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: planner
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:test@localhost:5432/planner
+      NODE_ENV: test
+      RUN_PLANNER_DB_TESTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: |
+          npx prisma generate
+          git show 4348de27f86e80dabdcac1cfaa70240d0f1e9358:prisma/schema.prisma > baseline.prisma
+          npx prisma db push --schema baseline.prisma --skip-generate
+          for migration in prisma/migrations/20261220*planner*/migration.sql; do
+            npx prisma db execute --file "$migration" --schema prisma/schema.prisma
+          done
+          npx prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --exit-code
+      - run: node --test test/planner.test.js test/handoffs.test.js test/appointments.test.js test/planner-db.test.js
