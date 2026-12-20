@@ -28,7 +28,6 @@ struct CirclesView: View {
     @State private var tasks:              [CareTask] = []
     @State private var loading             = true
     @State private var error:              String?
-    @State private var showNewTask         = false
     @State private var showMembers         = false
     @State private var showSettings        = false
     @State private var showPermissionSheet = false
@@ -43,7 +42,7 @@ struct CirclesView: View {
     @State private var now = Date()
     @State private var loadToken = UUID()
     @State private var chooseRecipient = false
-    @State private var creationRecipientID: String?
+    @State private var creationReceiver: CareRecipient?
     private let minute = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
     init(initialRecipientID: String? = nil) {
@@ -56,14 +55,13 @@ struct CirclesView: View {
 
     private func beginNewTask() {
         if selectedRecipient != "all" {
-            creationRecipientID = selectedRecipient
+            creationReceiver = receivers.first { $0.id == selectedRecipient }
         } else if eligibleReceivers.count > 1 {
             chooseRecipient = true
             return
         } else {
-            creationRecipientID = eligibleReceivers.first?.id ?? receivers.first?.id
+            creationReceiver = eligibleReceivers.first ?? receivers.first
         }
-        showNewTask = true
     }
 
     // MARK: – Design tokens
@@ -115,19 +113,18 @@ struct CirclesView: View {
             .confirmationDialog("Choose a care receiver", isPresented: $chooseRecipient, titleVisibility: .visible) {
                 ForEach(eligibleReceivers) { recipient in
                     Button(recipient.name) {
-                        creationRecipientID = recipient.id
-                        showNewTask = true
-                    }
+                        creationReceiver = recipient
+                                    }
                     .accessibilityIdentifier("board-create-for-\(recipient.id)")
                 }
             }
-            .sheet(isPresented: $showNewTask, onDismiss: { Task { await loadTasks() } }) {
+            .sheet(item: $creationReceiver, onDismiss: { Task { await loadTasks() } }) { chosen in
                 if let circle = appState.activeCircle, let user = appState.currentUser {
                     NewTaskView(
                         circleId:   circle.id,
                         creatorId:  user.id,
                         members:    circle.members ?? [],
-                        recipients: receivers.filter { $0.id == creationRecipientID },
+                        recipients: [chosen],
                         isAdmin:    appState.userRole == .admin,
                         onCreated:  { created in
                             guard created.circleId == appState.activeCircle?.id, user.id == userId else { return }
@@ -183,7 +180,7 @@ struct CirclesView: View {
             weekOffset = 0
             focusedDay = nil
             chooseRecipient = false
-            showNewTask = false
+            creationReceiver = nil
             showSettings = false
             showMembers = false
             highlightedTaskId = nil
