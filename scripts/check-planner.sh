@@ -64,6 +64,15 @@ methods=(test_plannerReceiverWeek test_organizerHomeShowsReceiverCardsAndQuickAc
 for method in "${methods[@]}"; do
     filters+=("-only-testing:CareLoopUITests/CareLoopUITests/$method")
 done
+if [[ "${CARELOOP_FULL_REGRESSION:-0}" == 1 ]]; then
+    filters=(-only-testing:CareLoopTests -only-testing:CareLoopUITests)
+    methods=()
+    while read -r method; do methods+=("$method"); done < <(
+      sed -nE 's/^[[:space:]]*func (test[[:alnum:]_]+)\(.*/\1/p' CareLoopUITests/CareLoopUITests.swift
+    )
+    [[ ${#methods[@]} -ge 49 ]] || fail "Unexpected UI test inventory"
+    echo "Running all ${#methods[@]} UI cases and unit tests"
+fi
 xcodebuild test -project CareLoop.xcodeproj -scheme CareLoop -configuration Debug \
   -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
   -derivedDataPath "$run/DerivedData" "${filters[@]}" 2>&1 | tee "$run/test.log"

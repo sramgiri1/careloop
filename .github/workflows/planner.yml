@@ -8,12 +8,21 @@ permissions:
 jobs:
   ios:
     runs-on: macos-15
-    timeout-minutes: 35
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: bash scripts/check-planner.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - name: Prepare local PostgreSQL binaries
+        run: |
+          if ! command -v initdb && ! ls /opt/homebrew/opt/postgresql@*/bin/initdb >/dev/null 2>&1; then
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install postgresql@16
+          fi
+      - run: bash scripts/planner-regression.sh
   postgres:
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -47,4 +56,6 @@ jobs:
             npx prisma db execute --file "$migration" --schema prisma/schema.prisma
           done
           npx prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --exit-code
-      - run: node --test test/planner.test.js test/handoffs.test.js test/appointments.test.js test/planner-db.test.js
+      - run: npm test
+      - if: always()
+        run: npm run check:ios-release-hygiene
