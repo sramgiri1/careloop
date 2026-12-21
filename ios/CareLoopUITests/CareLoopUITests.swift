@@ -579,14 +579,23 @@ final class CareLoopUITests: XCTestCase {
         XCTAssertTrue(app.buttons["simulate-premium-success-button"].waitForExistence(timeout: 5))
         app.buttons["simulate-premium-success-button"].tap()
         XCTAssertTrue(app.staticTexts["Premium is active for \(recipientName)"].waitForExistence(timeout: 10))
-        if app.buttons["premium-success-continue-button"].waitForExistence(timeout: 5) {
-            app.buttons["premium-success-continue-button"].tap()
+        // The enclosing success view can supply its identifier to its children.
+        // Dismiss the active sheet before touching controls underneath it.
+        let proceed = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ OR label == %@", "premium-success-continue-button", "Continue"
+        )).firstMatch
+        if proceed.waitForExistence(timeout: 3), proceed.isHittable {
+            proceed.tap()
+        } else {
+            let close = app.buttons["Close"].firstMatch
+            XCTAssertTrue(close.waitForExistence(timeout: 5))
+            close.tap()
         }
-
-        if app.buttons["circle-directory-button"].waitForExistence(timeout: 5) {
-            app.buttons["circle-directory-button"].tap()
-            reopenCircle(in: app, named: circleName)
-        }
+        waitForDisappearance(of: app.staticTexts["Premium is active for \(recipientName)"], timeout: 8)
+        let directory = app.buttons["circle-directory-button"]
+        XCTAssertTrue(directory.waitForExistence(timeout: 5))
+        directory.tap()
+        reopenCircle(in: app, named: circleName)
 
         tapQuickAction("quick-action-task-board", in: app)
         openNewTaskComposer(in: app)
