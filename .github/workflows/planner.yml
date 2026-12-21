@@ -59,3 +59,18 @@ jobs:
       - run: npm test
       - if: always()
         run: npm run check:ios-release-hygiene
+  release:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build unsigned Release and scan its contents
+        run: |
+          xcodebuild -quiet build -project ios/CareLoop.xcodeproj -scheme CareLoop \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/ReleaseQA" CODE_SIGNING_ALLOWED=NO
+          export CARELOOP_RELEASE_APP_PATH="$RUNNER_TEMP/ReleaseQA/Build/Products/Release-iphoneos/CareLoop.app"
+          test -d "$CARELOOP_RELEASE_APP_PATH"
+          npm run check:ios-release-artifact
