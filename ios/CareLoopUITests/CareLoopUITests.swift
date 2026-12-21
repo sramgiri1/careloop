@@ -1540,4 +1540,140 @@ final class CareLoopUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Breakfast check-in"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Done by Maya"].waitForExistence(timeout: 3))
     }
+
+    // The API runs on loopback, with only disposable users from the demo seed.
+    private func plannerRequest(_ path: String, token: String, body: [String: Any]? = nil,
+                                expected: Int = 200) async throws -> Data {
+        let request = try authorizedRequest(path: path, method: body == nil ? "GET" : "POST",
+                                            accessToken: token, jsonBody: body)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let http = try XCTUnwrap(response as? HTTPURLResponse)
+        XCTAssertEqual(http.statusCode, expected, "Unexpected response for \(path)")
+        return data
+    }
+
+    private func plannerFixture() async throws -> (RecordingLaunchSession, DemoRecipientSummary) {
+        let auth = try await provisionDemoOrganizerSession()
+        let data = try await plannerRequest("/circles", token: auth.accessToken,
+            body: ["name": "Planner test", "recipientName": "Pat"], expected: 201)
+        let circle = try JSONDecoder().decode(DemoMembershipCircle.self, from: data)
+        try await activateRecipientForDemo(accessToken: auth.accessToken, circleName: circle.name, recipientName: "Pat")
+        let people = try await fetchDemoRecipients(circleId: circle.id, accessToken: auth.accessToken)
+        return (RecordingLaunchSession(token: auth.accessToken, circleId: circle.id), try XCTUnwrap(people.first))
+    }
+
+    @MainActor
+    private func openPlanner(_ session: RecordingLaunchSession) -> XCUIApplication {
+        launchApp(arguments: ["-careloop-ui-reset-session"], environment: [
+            "CARELOOP_DEMO_ACCESS_TOKEN": session.token,
+            "CARELOOP_DEMO_CIRCLE_ID": session.circleId,
+            "CARELOOP_DEMO_AUTO_ACTIVATE": "1"
+        ])
+    }
+
+    @MainActor
+    func test_plannerPrivateQuestionPersistsWithoutPublishing() async throws {
+        let (session, person) = try await plannerFixture()
+        let app = openPlanner(session)
+        let marker = "Return trip " + String(UUID().uuidString.prefix(6))
+        let call = "prepare-call-" + person.id
+        tapQuickAction(call, in: app)
+        let field = waitForAnyElement(in: app, identifier: "call.privateQuestion", timeout: 10)
+        typeText(into: field, text: marker)
+        let save = app.buttons["Save privately"]
+        if !save.isHittable { app.swipeUp() }
+        save.tap()
+        XCTAssertTrue(app.staticTexts[marker].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        tapQuickAction(call, in: app)
+        XCTAssertTrue(app.staticTexts[marker].waitForExistence(timeout: 10))
+        app.buttons["Mark call complete"].tap()
+        let confirm = app.buttons["Mark complete"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["No updates to visible tasks."].waitForExistence(timeout: 10))
+        for endpoint in ["tasks", "events", "briefing/" + person.id] {
+            let data = try await plannerRequest("/circles/\(session.circleId)/" + endpoint, token: session.token)
+            XCTAssertFalse(String(decoding: data, as: UTF8.self).contains(marker))
+        }
+    }
+
+    @MainActor
+    func test_plannerAppointmentReviewAndSave() async throws {
+        let (session, person) = try await plannerFixture()
+        let app = openPlanner(session)
+        tapQuickAction("receiver-summary-" + person.id, in: app)
+        tapQuickAction("Appointments", in: app)
+        tapQuickAction("appointment-add", in: app)
+        XCTAssertTrue(app.buttons[person.name].waitForExistence(timeout: 5))
+        app.buttons[person.name].tap()
+        let title = "Station pickup"
+        typeText(into: app.textFields["Title"], text: title)
+        app.buttons["Review"].tap()
+        XCTAssertTrue(app.staticTexts["Only me"].waitForExistence(timeout: 5))
+        let save = app.navigationBars.buttons["Save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        save.tap()
+        waitForDisappearance(of: save, timeout: 10)
+        XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 10))
+        let data = try await plannerRequest("/circles/\(session.circleId)/appointments", token: session.token)
+        let rows = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows.first?["recipientId"] as? String, person.id)
+        XCTAssertEqual(rows.first?["title"] as? String, title)
+        XCTAssertEqual(rows.first?["audienceIds"] as? [String], [])
+        XCTAssertEqual(rows.first?["taskIds"] as? [String], [])
+    }
+
+    @MainActor
+    func test_plannerHelperAcceptsExistingVisibleTask() async throws {
+        let name = "Ramgiri Family Care"
+        let owner = try await recordingSession(email: "anita.ramgiri@example.com", circleName: name)
+        let helper = try await recordingSession(email: "ravi.ramgiri@example.com", circleName: name)
+        XCTAssertEqual(owner.circleId, helper.circleId)
+        let ownerUser = try await fetchDemoCurrentUser(accessToken: owner.token)
+        let helperUser = try await fetchDemoCurrentUser(accessToken: helper.token)
+        let people = try await fetchDemoRecipients(circleId: owner.circleId, accessToken: owner.token)
+        let person = try XCTUnwrap(people.first { $0.name == "Lakshmi Ramgiri" })
+        let path = "/circles/\(owner.circleId)/tasks"
+        let title = "Transit pass " + String(UUID().uuidString.prefix(6))
+        // The helper creates the task so both parties have existing read access.
+        let data = try await plannerRequest(path, token: helper.token,
+            body: ["title": title, "recipientId": person.id, "assigneeId": ownerUser.id], expected: 201)
+        let created = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let taskID = try XCTUnwrap(created["id"] as? String)
+        let endpoint = path + "/" + taskID + "/handoff"
+        let current = try await plannerRequest(endpoint, token: owner.token)
+        let state = try XCTUnwrap(JSONSerialization.jsonObject(with: current) as? [String: Any])
+        let version = try XCTUnwrap(state["version"] as? String)
+        let expiry = ISO8601DateFormatter().string(from: Date().addingTimeInterval(3600))
+        let offered = try await plannerRequest(endpoint, token: owner.token, body: [
+            "action": "offer", "helperId": helperUser.id, "expiresAt": expiry, "version": version
+        ])
+        let pending = try XCTUnwrap(JSONSerialization.jsonObject(with: offered) as? [String: Any])
+        XCTAssertEqual(pending["ownerId"] as? String, ownerUser.id)
+        let app = openPlanner(helper)
+        tapQuickAction("quick-action-my-task-board", in: app)
+        tapQuickAction("Help requests", in: app)
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        let accept = app.buttons["Accept responsibility"].firstMatch
+        XCTAssertTrue(accept.waitForExistence(timeout: 10))
+        accept.tap()
+        let dialog = app.sheets.buttons["Accept responsibility"].firstMatch
+        if dialog.waitForExistence(timeout: 2) { dialog.tap() }
+        else { app.buttons.matching(identifier: "Accept responsibility").allElementsBoundByIndex.last?.tap() }
+        var after = Data()
+        for _ in 0..<20 {
+            after = try await plannerRequest(endpoint, token: owner.token)
+            let result = try JSONSerialization.jsonObject(with: after) as? [String: Any]
+            if result?["ownerId"] as? String == helperUser.id { break }
+            try await Task.sleep(nanoseconds: 250_000_000)
+        }
+        let accepted = try XCTUnwrap(JSONSerialization.jsonObject(with: after) as? [String: Any])
+        XCTAssertEqual(accepted["ownerId"] as? String, helperUser.id)
+        XCTAssertNil(accepted["pendingID"] as? String)
+    }
 }
