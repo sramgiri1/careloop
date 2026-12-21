@@ -1606,8 +1606,7 @@ final class CareLoopUITests: XCTestCase {
         tapQuickAction("receiver-summary-" + person.id, in: app)
         tapQuickAction("Appointments", in: app)
         tapQuickAction("appointment-add", in: app)
-        XCTAssertTrue(app.buttons[person.name].waitForExistence(timeout: 5))
-        app.buttons[person.name].tap()
+        XCTAssertTrue(app.navigationBars[person.name].waitForExistence(timeout: 5))
         let title = "Station pickup"
         typeText(into: app.textFields["Title"], text: title)
         app.buttons["Review"].tap()

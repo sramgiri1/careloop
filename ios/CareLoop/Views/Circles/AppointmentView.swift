@@ -141,6 +141,13 @@ private struct AppointmentList: View {
                     Section {
                         if recipients.isEmpty {
                             Text("Activate a care receiver to schedule an appointment.")
+                        } else if let filter, let selected = recipients.first(where: { $0.id == filter }) {
+                            Button {
+                                editor = AppointmentEditorContext(event: nil, receiver: selected)
+                            } label: {
+                                Label("Add appointment for " + selected.name, systemImage: "calendar.badge.plus")
+                                    .frame(minHeight: 44)
+                            }.accessibilityIdentifier("appointment-add")
                         } else {
                             Menu {
                                 ForEach(recipients) { receiver in
