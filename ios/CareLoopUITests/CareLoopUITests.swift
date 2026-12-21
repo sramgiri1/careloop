@@ -148,15 +148,28 @@ final class CareLoopUITests: XCTestCase {
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         XCTAssertTrue(inviteButton.waitForExistence(timeout: 5))
 
-        for _ in 0..<4 {
-            if inviteButton.isEnabled {
-                return
-            }
-            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
-            usleep(250_000)
-        }
-
+        // SwiftUI exposes the whole row as a switch. Tap the actual trailing control.
+        if !toggle.isHittable { app.swipeUp() }
+        XCTAssertTrue(toggle.isHittable)
+        let thumb = toggle.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            .withOffset(CGVector(dx: -24, dy: 0))
+        if !inviteButton.isEnabled { thumb.tap() }
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: inviteButton)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
         XCTAssertTrue(inviteButton.isEnabled)
+    }
+
+    @MainActor
+    private func requireReportLabel(_ label: String, in app: XCUIApplication,
+                                    file: StaticString = #filePath, line: UInt = #line) {
+        // Section headers can be uppercased and exposed as a heading rather than StaticText.
+        let element = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label ==[c] %@", label)).firstMatch
+        for _ in 0..<5 {
+            if element.waitForExistence(timeout: 1) { return }
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(element.exists, "Missing report label: " + label, file: file, line: line)
     }
 
     @MainActor
@@ -1038,9 +1051,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
-        XCTAssertTrue(app.buttons["quick-action-care-receivers"].waitForExistence(timeout: 3))
-        app.buttons["quick-action-care-receivers"].tap()
+        tapQuickAction("quick-action-care-receivers", in: app)
 
         XCTAssertTrue(app.staticTexts["Care Receiver Management"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Billing retry plan"].waitForExistence(timeout: 3))
@@ -1069,13 +1080,11 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["caregiver-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
-        XCTAssertTrue(app.buttons["quick-action-activity"].waitForExistence(timeout: 3))
-        app.buttons["quick-action-activity"].tap()
+        tapQuickAction("quick-action-activity", in: app)
 
-        XCTAssertTrue(app.staticTexts["Overview"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Maya"].exists)
-        XCTAssertTrue(app.staticTexts["A task was completed"].exists)
+        requireReportLabel("Overview", in: app)
+        requireReportLabel("Maya", in: app)
+        requireReportLabel("A task was completed", in: app)
     }
 
     @MainActor
@@ -1327,27 +1336,19 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
-        if !app.buttons["quick-action-insights"].exists {
-            dashboard.swipeUp()
-        }
-        XCTAssertTrue(app.buttons["quick-action-insights"].waitForExistence(timeout: 3))
-        app.buttons["quick-action-insights"].tap()
+        tapQuickAction("quick-action-insights", in: app)
 
-        XCTAssertTrue(app.staticTexts["Overview"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Adherence"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["75%"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["3 of 4 due tasks completed, 2 on time."].waitForExistence(timeout: 3))
-        app.swipeUp()
-        XCTAssertTrue(app.staticTexts["Missed trend"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["1 of 4 due tasks were missed in this window."].waitForExistence(timeout: 3))
-        app.swipeUp()
-        XCTAssertTrue(app.staticTexts["Caregiver load"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["2 active · 1 overdue"].waitForExistence(timeout: 3))
-        app.swipeUp()
-        XCTAssertTrue(app.staticTexts["Escalation response"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["1 escalation"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["18 min avg response"].waitForExistence(timeout: 3))
+        requireReportLabel("Overview", in: app)
+        requireReportLabel("Adherence", in: app)
+        requireReportLabel("75%", in: app)
+        requireReportLabel("3 of 4 due tasks completed, 2 on time.", in: app)
+        requireReportLabel("Missed trend", in: app)
+        requireReportLabel("1 of 4 due tasks were missed in this window.", in: app)
+        requireReportLabel("Caregiver load", in: app)
+        requireReportLabel("2 active · 1 overdue", in: app)
+        requireReportLabel("Escalation response", in: app)
+        requireReportLabel("1 escalation", in: app)
+        requireReportLabel("18 min avg response", in: app)
     }
 
     @MainActor
@@ -1356,25 +1357,20 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
-        if !app.buttons["quick-action-insights"].exists {
-            dashboard.swipeUp()
-        }
-        XCTAssertTrue(app.buttons["quick-action-insights"].waitForExistence(timeout: 3))
-        app.buttons["quick-action-insights"].tap()
+        tapQuickAction("quick-action-insights", in: app)
 
-        XCTAssertTrue(app.staticTexts["Overview"].waitForExistence(timeout: 5))
+        requireReportLabel("Overview", in: app)
         XCTAssertTrue(app.buttons["David"].waitForExistence(timeout: 3))
         app.buttons["David"].tap()
 
-        XCTAssertTrue(app.staticTexts["Premium is required for David"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Premium reports unlock"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["Missed-task trends and escalation response timing"].waitForExistence(timeout: 3))
+        requireReportLabel("Premium is required for David", in: app)
+        requireReportLabel("Premium reports unlock", in: app)
+        requireReportLabel("Missed-task trends and escalation response timing", in: app)
         XCTAssertTrue(app.buttons["insights-upgrade-button"].exists)
 
         XCTAssertTrue(app.buttons["All recipients"].waitForExistence(timeout: 3))
         app.buttons["All recipients"].tap()
-        XCTAssertTrue(app.staticTexts["Upgrade locked care receivers"].waitForExistence(timeout: 3))
+        requireReportLabel("Upgrade locked care receivers", in: app)
         XCTAssertTrue(app.buttons["insights-view-premium-recipient-button"].waitForExistence(timeout: 3))
         if !app.buttons["Unlock Premium for David"].exists {
             app.swipeUp()

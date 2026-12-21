@@ -195,6 +195,9 @@ private struct CircleHomeContent: View {
                         .font(.headline)
                         .foregroundStyle(dark)
                     Text(isOrganizer ? "Care Circle dashboard" : "Your caregiver dashboard")
+                        .font(.subheadline)
+                        .foregroundStyle(mid)
+                    Text(activeRecipients.count == 1 ? "1 care receiver" : "\(activeRecipients.count) care receivers")
                         .font(.system(size: 13, weight: .medium, design: .rounded))
                         .foregroundStyle(mid)
                 }
