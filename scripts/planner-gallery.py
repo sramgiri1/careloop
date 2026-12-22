@@ -17,7 +17,10 @@ for test in json.loads((source / "manifest.json").read_text()):
         image = source / pathlib.Path(item["exportedFileName"]).name
         target = output / (match[1] + ".png")
         subprocess.run(["sips", "-s", "format", "png", str(image), "--out", str(target)], check=True)
-metadata = [os.environ["GITHUB_SHA"], *sys.argv[3:], "Simulator defaults"]
+metadata = [os.environ.get("GITHUB_SHA", "local"), *sys.argv[3:]]
 (output / "device.txt").write_text("\n".join(metadata) + "\n")
-if len(list(output.glob("*.png"))) < 11:
+expected = {"home", "all", "agenda"}
+if len(sys.argv) == 5:
+    expected.update("organizer caregiver receiver list week next-week selected-day private review saved offer accepted".split())
+if expected.difference(p.stem for p in output.glob("*.png")):
     sys.exit("Incomplete planner screenshot gallery")

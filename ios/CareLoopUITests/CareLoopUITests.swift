@@ -693,6 +693,24 @@ final class CareLoopUITests: XCTestCase {
     }
 
     @MainActor
+    func test_plannerVisualJourney() throws {
+        let app = launchApp(arguments: ["-careloop-ui-scenario", "organizer-home"])
+        let board = app.buttons["open-task-board-button"]
+        XCTAssertTrue(board.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["next-up-t2"].waitForExistence(timeout: 5))
+        capturePlanner("home")
+        board.tap()
+        let week = app.segmentedControls.buttons["Week"]
+        XCTAssertTrue(week.waitForExistence(timeout: 5))
+        let task = app.buttons["task-card-t2"]
+        XCTAssertTrue(task.waitForExistence(timeout: 5))
+        capturePlanner("all")
+        week.tap()
+        XCTAssertTrue(app.buttons["board-week-next"].waitForExistence(timeout: 5))
+        capturePlanner("agenda")
+    }
+
+    @MainActor
     func test_plannerReceiverWeek() throws {
         let app = launchApp(arguments: ["-careloop-ui-scenario", "organizer-home"])
         tapQuickAction("receiver-summary-r1", in: app)

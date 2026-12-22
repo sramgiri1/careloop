@@ -16,7 +16,7 @@ xcodebuild -version
 inventory=$(xcrun simctl list -j)
 # Reuse only a compatible model and runtime. Never select an existing UDID.
 python3 - 3<<< "$inventory" > "$run/model" <<'PY'
-import json, sys
+import json, os, sys
 with open(3) as f:
     inventory = json.load(f)
 def version(rt):
@@ -28,6 +28,9 @@ for rt in sorted(runtimes, key=version, reverse=True):
     models = [device.get("deviceTypeIdentifier", "")
               for device in inventory["devices"].get(runtime, []) if device["isAvailable"]]
     models.extend(model["identifier"] for model in rt.get("supportedDeviceTypes", []))
+    if os.getenv("PLANNER_VIEWPORT"):
+        preferred = ("SE-", "mini") if os.environ["PLANNER_VIEWPORT"] == "compact" else ("iPhone-16", "iPhone-15", "iPhone-14")
+        models = [m for token in preferred for m in models if token in m and "Max" not in m and "Plus" not in m]
     for model in models:
         if ".iPhone-" in model:
             print(runtime, model)
@@ -59,6 +62,28 @@ device=$created
 echo "Disposable simulator $device"
 xcrun simctl bootstatus "$device" -b
 
+# Visual checks use only in-memory test scenarios on this newly created device.
+if [[ -n "${PLANNER_VIEWPORT:-}" ]]; then
+    [[ "$PLANNER_VIEWPORT" == compact || "$PLANNER_VIEWPORT" == standard ]] || fail "Unknown viewport"
+    destination="platform=iOS Simulator,id=$device"
+    xcodebuild -quiet build-for-testing -project CareLoop.xcodeproj -scheme CareLoop -configuration Debug \
+        -destination "$destination" -derivedDataPath "$run/DerivedData"
+    for appearance in light dark; do
+        for size in large accessibility-extra-extra-extra-large; do
+            xcrun simctl ui "$device" appearance "$appearance"
+            xcrun simctl ui "$device" content_size "$size"
+            key="$PLANNER_VIEWPORT-$appearance-$size"
+            xcodebuild test-without-building -project CareLoop.xcodeproj -scheme CareLoop -configuration Debug \
+                -destination "$destination" -derivedDataPath "$run/DerivedData" -parallel-testing-enabled NO \
+                -resultBundlePath "$run/$key.xcresult" \
+                -only-testing:CareLoopUITests/CareLoopUITests/test_plannerVisualJourney
+            xcrun xcresulttool export attachments --path "$run/$key.xcresult" --output-path "$run/$key"
+            python3 ../scripts/planner-gallery.py "$run/$key" "${RUNNER_TEMP:-$run}/visual/$key" "$runtime" "$model" "$appearance" "$size"
+        done
+    done
+    exit 0
+fi
+
 filters=(-only-testing:CareLoopTests)
 methods=(test_plannerReceiverWeek test_organizerHomeShowsReceiverCardsAndQuickActions test_caregiverHomeShowsScopedDashboard test_receiverCanCompleteNextTaskFromHome test_organizerPendingTaskDeepLinkOpensTaskBoard test_newTaskBlocksInactiveCareReceiverUntilActivation test_organizerCanCreateRecurringTaskForPremiumReceiver)
 for method in "${methods[@]}"; do
@@ -73,16 +98,18 @@ if [[ "${CARELOOP_FULL_REGRESSION:-0}" == 1 ]]; then
     [[ ${#methods[@]} -ge 49 ]] || fail "Unexpected UI test inventory"
     echo "Running all ${#methods[@]} UI cases and unit tests"
 fi
+test_status=0
 xcodebuild test -project CareLoop.xcodeproj -scheme CareLoop -configuration Debug \
   -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
-  -derivedDataPath "$run/DerivedData" "${filters[@]}" 2>&1 | tee "$run/test.log"
-for method in testOpenOrderAndExclusions testLocalWeekAcrossClockChange "${methods[@]}"; do
-    grep -E "Test [Cc]ase .*[^[:alnum:]_]${method}[^[:alnum:]_].*passed" "$run/test.log" >/dev/null || fail "Missing pass for $method"
-done
-
+  -derivedDataPath "$run/DerivedData" "${filters[@]}" 2>&1 | tee "$run/test.log" || test_status=$?
 # Keep only explicit, named screenshots from the disposable CI test fixtures.
 if [[ "${GITHUB_ACTIONS:-}" == true && "${CARELOOP_FULL_REGRESSION:-}" == 1 ]]; then
     bundle=$(find "$run/DerivedData/Logs/Test" -name '*.xcresult' -type d -print -quit)
     xcrun xcresulttool export attachments --path "$bundle" --output-path "$run/images"
     python3 ../scripts/planner-gallery.py "$run/images" "$RUNNER_TEMP/planner-gallery" "$runtime" "$model"
 fi
+
+if (( test_status )); then exit "$test_status"; fi
+for method in testOpenOrderAndExclusions testLocalWeekAcrossClockChange "${methods[@]}"; do
+    grep -E "Test [Cc]ase .*[^[:alnum:]_]${method}[^[:alnum:]_].*passed" "$run/test.log" >/dev/null || fail "Missing pass for $method"
+done

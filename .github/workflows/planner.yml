@@ -81,3 +81,25 @@ jobs:
           export CARELOOP_RELEASE_APP_PATH="$RUNNER_TEMP/ReleaseQA/Build/Products/Release-iphoneos/CareLoop.app"
           test -d "$CARELOOP_RELEASE_APP_PATH"
           npm run check:ios-release-artifact
+  visual:
+    runs-on: macos-15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        viewport: [compact, standard]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Capture Home, List and Week at standard and maximum text sizes
+        env:
+          PLANNER_VIEWPORT: ${{ matrix.viewport }}
+        run: bash scripts/check-planner.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: visual-${{ matrix.viewport }}
+          path: ${{ runner.temp }}/visual
+          retention-days: 7
+          if-no-files-found: warn
