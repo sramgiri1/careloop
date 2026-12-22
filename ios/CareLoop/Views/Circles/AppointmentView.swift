@@ -22,7 +22,8 @@ enum AppointmentClock {
         let formatter = DateFormatter()
         formatter.timeZone = zone
         formatter.setLocalizedDateFormatFromTemplate("EEE MMM d yyyy jmm OOOO")
-        return formatter.string(from: instant) + " · " + zone.identifier
+        let local = formatter.string(from: instant)
+        return zone.identifier == "GMT" ? local : local + " · " + zone.identifier
     }
 }
 

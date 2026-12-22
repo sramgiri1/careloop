@@ -1742,6 +1742,8 @@ final class CareLoopUITests: XCTestCase {
         let accepted = try XCTUnwrap(JSONSerialization.jsonObject(with: after) as? [String: Any])
         XCTAssertEqual(accepted["ownerId"] as? String, helperUser.id)
         XCTAssertNil(accepted["pendingID"] as? String)
+        XCTAssertTrue(app.staticTexts["Assigned to You"].waitForExistence(timeout: 10))
+        waitForDisappearance(of: accept, timeout: 5)
         capturePlanner("accepted")
     }
 }

@@ -310,7 +310,13 @@ struct CirclesView: View {
     }
 
     private func boardLink(_ title: String, icon: String) -> some View {
-        Label(title, systemImage: icon)
+        VStack {
+            if textSize.isAccessibilitySize {
+                Text(title)
+            } else {
+                Label(title, systemImage: icon)
+            }
+        }
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(accent)
             .fixedSize(horizontal: false, vertical: true)
