@@ -1177,7 +1177,9 @@ final class CareLoopUITests: XCTestCase {
         app.buttons["new-task-submit-button"].tap()
 
         XCTAssertTrue(app.staticTexts[recurringTaskTitle].waitForExistence(timeout: 5))
-        let recurringTaskCard = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", recurringTaskTitle)).firstMatch
+        let recurringTaskCard = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "task-card-", recurringTaskTitle
+        )).firstMatch
         XCTAssertTrue(recurringTaskCard.waitForExistence(timeout: 3))
         recurringTaskCard.tap()
 
