@@ -711,20 +711,17 @@ struct CirclesView: View {
     }
 
     private func toggle(_ task: CareTask) async {
-        guard let circleId = appState.activeCircle?.id else { return }
         guard task.canToggleCompletion else { return }
-        let next: TaskStatus = (task.status == .done || task.status == .skipped) ? .pending : .done
-        if UITestScenario.current != nil {
-            applyUITestTaskStatus(task, next)
-            return
-        }
-        if let updated = try? await APIClient.shared.updateTaskStatus(
-            circleId: circleId, taskId: task.id, status: next
-        ) { updateInList(updated) }
+        let closed = task.status == .done || task.status == .skipped
+        await setStatus(task, closed ? .pending : .done)
     }
 
     private func setStatus(_ task: CareTask, _ status: TaskStatus) async {
         guard let circleId = appState.activeCircle?.id else { return }
+        if UITestScenario.current != nil {
+            applyUITestTaskStatus(task, status)
+            return
+        }
         if let updated = try? await APIClient.shared.updateTaskStatus(
             circleId: circleId, taskId: task.id, status: status
         ) { updateInList(updated) }

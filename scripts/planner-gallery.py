@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 source, output = map(pathlib.Path, sys.argv[1:3])
-output.mkdir(exist_ok=True)
+output.mkdir(parents=True, exist_ok=True)
 for test in json.loads((source / "manifest.json").read_text()):
     for item in test["attachments"]:
         name = item.get("suggestedHumanReadableName", "")
