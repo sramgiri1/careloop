@@ -22,34 +22,55 @@ struct PrepareCallView: View {
         List {
             if let snapshot = brief, journal.isLoaded {
                 if let since = journal.checkpoint {
-                    Section("Updated since " + since.formatted()) {
+                    Section {
                         let ids = Set(snapshot.changes.filter { $0.at > since }.map(\.id))
                         if ids.isEmpty { Text("No updates to visible tasks.") }
                         ForEach(snapshot.tasks.filter { ids.contains($0.id) }) { row in
-                            Text(row.title + " · " + row.status.label)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(row.title).font(.headline)
+                                Text(row.status.label).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            .accessibilityElement(children: .combine)
                         }
-                        Text("Only current tasks are shown. Deleted or archived updates may be unavailable.").font(.footnote)
+                    } header: {
+                        Label("Updated since " + since.formatted(), systemImage: "clock.arrow.circlepath")
+                    } footer: {
+                        Text("Only current tasks are shown. Deleted or archived updates may be unavailable.")
                     }
                 }
-                Section("Open commitments") {
+                Section {
                     let rows = PlannerOrder.open(snapshot.tasks)
                     if rows.isEmpty { Text("No open tasks for this receiver.") }
                     ForEach(rows) { row in
-                        VStack(alignment: .leading) {
-                            Text(row.title)
-                            Text((row.assignee?.name ?? "Check assignee") + " · " + (row.dueAt?.formatted() ?? "No deadline"))
-                                .font(.subheadline).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(row.title).font(.headline)
+                            Label(row.assignee?.name ?? (row.assigneeId == nil ? "Unassigned" : "Check assignee"),
+                                  systemImage: "person")
+                            Label(row.dueAt.map { (row.isOverdue ? "Overdue · " : "Due ") + $0.formatted() } ?? "No deadline",
+                                  systemImage: row.isOverdue ? "exclamationmark.circle" : "clock")
                         }
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityElement(children: .combine)
                     }
+                } header: {
+                    Label("Open commitments", systemImage: "checklist")
                 }
                 PrivateQuestionsSection(journal: journal, onConvert: { composing = true })
-                Button("Mark call complete") { marking = true }
-                Text("Updated " + snapshot.asOf.formatted()).font(.caption)
+                Section {
+                    Button("Mark call complete") { marking = true }
+                        .font(.headline)
+                        .frame(minHeight: 44)
+                } footer: {
+                    Text("Updated " + snapshot.asOf.formatted())
+                }
             } else if failed {
                 Text("Couldn’t verify access or open your questions. They remain locked.")
                 Button("Retry") { Task { await refresh() } }
             } else { ProgressView("Checking access…") }
         }
+        .listStyle(.insetGrouped)
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Call · " + receiver.name)
         .navigationBarTitleDisplayMode(.inline)
         .task { await refresh() }
@@ -59,8 +80,10 @@ struct PrepareCallView: View {
             if value == .background { lock() }
             if value == .active && !journal.isLoaded { Task { await refresh() } }
         }
-        .confirmationDialog("Mark this call complete?", isPresented: $marking) {
+        .confirmationDialog("Mark this call complete?", isPresented: $marking, titleVisibility: .visible) {
             Button("Mark complete") { Task { await refresh(mark: true) } }
+        } message: {
+            Text("Next time, you’ll see changes since this call. Your saved questions stay private.")
         }
         .sheet(isPresented: $composing, onDismiss: { Task { await refresh() } }) {
             if let circle = app.activeCircle, let user = app.currentUser {

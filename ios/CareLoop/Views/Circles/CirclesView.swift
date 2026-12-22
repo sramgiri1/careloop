@@ -65,11 +65,14 @@ struct CirclesView: View {
     }
 
     // MARK: – Design tokens
-    private let teal  = Color(red: 0.16, green: 0.80, blue: 0.72)
-    private let blue  = Color(red: 0.13, green: 0.56, blue: 0.87)
-    private let dark  = Color(red: 0.10, green: 0.16, blue: 0.24)
-    private let bg    = Color(red: 0.95, green: 0.96, blue: 0.99)
-    private let green = Color(red: 0.12, green: 0.68, blue: 0.49)
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var textSize
+    private let bg = Color(uiColor: .systemGroupedBackground)
+    private let surface = Color(uiColor: .secondarySystemGroupedBackground)
+    private let selection = Color(red: 0.02, green: 0.39, blue: 0.37)
+    private var accent: Color {
+        scheme == .dark ? Color(red: 0.40, green: 0.89, blue: 0.82) : selection
+    }
 
     var body: some View {
         if appState.userRole == .recipient {
@@ -199,26 +202,26 @@ struct CirclesView: View {
     @ToolbarContentBuilder
     private var boardToolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            HStack(spacing: 16) {
+            HStack(spacing: 0) {
                 Button { showMembers = true } label: {
-                    Image(systemName: "person.2")
+                    Image(systemName: "person.2").frame(width: 44, height: 44).contentShape(Rectangle()).accessibilityLabel("People and access")
                 }
                 .accessibilityIdentifier("task-board-people-access-button")
                 if appState.userRole == .admin {
                     Button { showSettings = true } label: {
-                        Image(systemName: "gearshape")
+                        Image(systemName: "gearshape").frame(width: 44, height: 44).contentShape(Rectangle()).accessibilityLabel("Circle settings")
                     }
                     .accessibilityIdentifier("task-board-settings-button")
                 }
                 Button { appState.clearActiveCircleSelection() } label: {
-                    Image(systemName: "square.grid.2x2")
+                    Image(systemName: "square.grid.2x2").frame(width: 44, height: 44).contentShape(Rectangle()).accessibilityLabel("Choose a circle")
                 }
                 .accessibilityIdentifier("task-board-back-to-dashboard-button")
             }
         }
         ToolbarItem(placement: .primaryAction) {
             Button { beginNewTask() } label: {
-                Image(systemName: "plus")
+                Image(systemName: "plus").frame(width: 44, height: 44).contentShape(Rectangle()).accessibilityLabel("Add task")
             }
             .accessibilityIdentifier("add-task-button")
         }
@@ -229,7 +232,7 @@ struct CirclesView: View {
     private var boardScrollView: some View {
         ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: 20) {
+                LazyVStack(alignment: .leading, spacing: 14) {
                     circleHeaderCard
                         .padding(.horizontal, 16)
 
@@ -253,24 +256,16 @@ struct CirclesView: View {
                         }.padding(.horizontal, 16)
                     } else {
                         if weekMode { weekAgenda }
-                        HStack {
-                            NavigationLink {
-                                AppointmentView(tasks: filteredTasks, receiverID: selectedRecipient == "all" ? nil : selectedRecipient)
-                            } label: { Label("Appointments", systemImage: "calendar") }
-                            Spacer()
-                            NavigationLink {
-                                HandoffInbox(tasks: tasks, onChange: { Task { await loadTasks() } })
-                            } label: { Label("Help requests", systemImage: "person.2") }
-                        }
-                        .font(.subheadline).frame(minHeight: 44).padding(.horizontal, 16)
+                        coordinationLinks
+                            .padding(.horizontal, 16)
 
                         boardSection("Overdue", tasks: overdueSection, color: .red)
                         if !weekMode {
-                            boardSection("Today", tasks: todaySection, color: teal)
-                            boardSection("Upcoming", tasks: upcomingSection, color: blue)
+                            boardSection("Today", tasks: todaySection, color: accent)
+                            boardSection("Upcoming", tasks: upcomingSection, color: accent)
                         }
                         boardSection("Anytime", tasks: noDateSection, color: .secondary)
-                        boardSection("Completed", tasks: completedSection, color: green)
+                        boardSection("Done and skipped", tasks: completedSection, color: .secondary)
 
                         if filteredTasks.isEmpty && !weekMode {
                             emptyStateView.padding(.horizontal, 16)
@@ -295,6 +290,37 @@ struct CirclesView: View {
         }
     }
 
+    private var coordinationLinks: some View {
+        let layout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            NavigationLink {
+                AppointmentView(tasks: filteredTasks, receiverID: selectedRecipient == "all" ? nil : selectedRecipient)
+            } label: {
+                boardLink("Appointments", icon: "calendar")
+            }
+            NavigationLink {
+                HandoffInbox(tasks: tasks, onChange: { Task { await loadTasks() } })
+            } label: {
+                boardLink("Help requests", icon: "person.2")
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func boardLink(_ title: String, icon: String) -> some View {
+        Label(title, systemImage: icon)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(accent)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(surface, in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
+    }
+
     private var days: [Date] {
         let calendar = Calendar.current
         let anchor = calendar.date(byAdding: .weekOfYear, value: weekOffset, to: now) ?? now
@@ -311,36 +337,25 @@ struct CirclesView: View {
         let rows = BoardWeek.agenda(filteredTasks, days: dates, now: now, calendar: .current)
         let visible = dates.filter { focusedDay == nil || $0 == focusedDay }
         return VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Button { moveWeek(-1) } label: {
-                    Image(systemName: "chevron.left").frame(width: 44, height: 44)
-                }.accessibilityLabel("Previous week").accessibilityIdentifier("board-week-previous")
-                Spacer()
-                Button("This week") { weekOffset = 0; focusedDay = nil }.frame(minHeight: 44)
-                Spacer()
-                Button { moveWeek(1) } label: {
-                    Image(systemName: "chevron.right").frame(width: 44, height: 44)
-                }.accessibilityLabel("Next week").accessibilityIdentifier("board-week-next")
-            }.padding(.horizontal, 16)
-
-            if let first = dates.first, let last = dates.last {
-                Text("\(first.formatted(date: .abbreviated, time: .omitted)) – \(last.formatted(date: .abbreviated, time: .omitted))")
-                    .font(.headline).padding(.horizontal, 16)
-            }
+            weekNavigator(dates)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(dates, id: \.self) { day in
+                HStack(spacing: 5) {
+                    ForEach(dates.indices, id: \.self) { index in
+                        let day = dates[index]
                         dayButton(day, count: rows[day]?.count ?? 0)
+                            .accessibilityIdentifier("board-week-day-\(index)")
                     }
-                }.padding(.horizontal, 16)
-            }.accessibilityIdentifier("board-week-agenda")
+                }
+                .padding(.horizontal, 16)
+            }
+            .accessibilityIdentifier("board-week-agenda")
 
             if visible.allSatisfy({ rows[$0] == nil }) {
                 Text(focusedDay == nil ? "No upcoming tasks this week." : "No upcoming tasks this day.")
                     .foregroundStyle(.secondary).padding(.horizontal, 16)
             }
             ForEach(visible, id: \.self) { day in
-                boardSection(day.formatted(date: .complete, time: .omitted), tasks: rows[day] ?? [], color: blue)
+                boardSection(dayTitle(day), tasks: rows[day] ?? [], color: accent)
             }
             Button("Show all dates") { focusedDay = nil; weekMode = false }
                 .frame(minHeight: 44).padding(.horizontal, 16)
@@ -348,72 +363,92 @@ struct CirclesView: View {
         }
     }
 
+    private func dayTitle(_ day: Date) -> String {
+        let date = day.formatted(date: .complete, time: .omitted)
+        return Calendar.current.isDate(day, inSameDayAs: now) ? "Today · \(date)" : date
+    }
+
+    private func weekNavigator(_ dates: [Date]) -> some View {
+        VStack(spacing: 2) {
+            HStack {
+                Button { moveWeek(-1) } label: {
+                    Image(systemName: "chevron.left").frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("Previous week").accessibilityIdentifier("board-week-previous")
+                Spacer(minLength: 4)
+                Button { weekOffset = 0; focusedDay = nil } label: {
+                    Text("This week").font(.subheadline.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                Spacer(minLength: 4)
+                Button { moveWeek(1) } label: {
+                    Image(systemName: "chevron.right").frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("Next week").accessibilityIdentifier("board-week-next")
+            }
+            .tint(accent)
+            if let first = dates.first, let last = dates.last {
+                Text("\(first.formatted(date: .abbreviated, time: .omitted)) – \(last.formatted(date: .abbreviated, time: .omitted))")
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
     private func dayButton(_ day: Date, count: Int) -> some View {
         let selected = day == focusedDay
+        let today = Calendar.current.isDate(day, inSameDayAs: now)
         return Button { focusedDay = selected ? nil : day } label: {
-            VStack {
-                Text(day.formatted(.dateTime.weekday(.abbreviated)))
-                Text(day.formatted(.dateTime.day())).bold()
-                Text("\(count)").font(.caption)
+            VStack(spacing: 4) {
+                Text(today ? "Today" : day.formatted(.dateTime.weekday(.abbreviated)))
+                    .font(.caption.weight(.semibold))
+                Text(day.formatted(.dateTime.day()))
+                    .font(.title3.bold())
+                HStack(spacing: 3) {
+                    if selected { Image(systemName: "checkmark") }
+                    Text("\(count)")
+                }
+                .font(.caption.weight(.semibold))
             }
+            .monospacedDigit()
+            .padding(.horizontal, 4)
+            .padding(.vertical, 8)
             .frame(minWidth: 44, minHeight: 64)
             .foregroundStyle(selected ? Color.white : Color.primary)
-            .background(selected ? Color.indigo : Color(uiColor: .secondarySystemGroupedBackground),
-                        in: RoundedRectangle(cornerRadius: 12))
+            .background(selected ? selection : surface, in: RoundedRectangle(cornerRadius: 12))
+            .overlay {
+                if today {
+                    RoundedRectangle(cornerRadius: 12).strokeBorder(accent, lineWidth: 2)
+                }
+            }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(day.formatted(date: .complete, time: .omitted))
+        .accessibilityLabel(dayTitle(day))
         .accessibilityValue("\(count) upcoming")
+        .accessibilityHint(selected ? "Show the whole week" : "Show this day")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     // MARK: – Circle header card
 
     private var circleHeaderCard: some View {
-        HStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(LinearGradient(
-                        colors: [teal, blue],
-                        startPoint: .topLeading, endPoint: .bottomTrailing
-                    ))
-                Image("CareLoopIcon")
-                    .resizable().scaledToFit().padding(10)
-            }
-            .frame(width: 48, height: 48)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(appState.activeCircle?.name ?? "Care Circle")
-                    .font(.system(size: 16, weight: .bold, design: .rounded))
-                    .foregroundStyle(dark)
-                if let subtitle = circleSubtitle {
-                    Text(subtitle)
-                        .font(.system(size: 13, weight: .medium, design: .rounded))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-
-            Spacer()
-
-            let role = appState.userRole
-            Text(role.displayLabel)
-                .font(.system(size: 12, weight: .bold, design: .rounded))
-                .foregroundStyle(role == .admin ? blue : Color(red: 0.23, green: 0.33, blue: 0.44))
-                .padding(.horizontal, 10).padding(.vertical, 5)
-                .background(
-                    Capsule().fill(role == .admin
-                        ? Color(red: 0.88, green: 0.95, blue: 1.0)
-                        : Color(red: 0.93, green: 0.95, blue: 0.98))
-                )
+        VStack(alignment: .leading, spacing: 3) {
+            Text("Task board")
+                .font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
+            Text([appState.userRole.displayLabel, circleSubtitle].compactMap { $0 }.joined(separator: " · "))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(16)
-        .background(Color.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .shadow(color: .black.opacity(0.04), radius: 6, x: 0, y: 2)
     }
 
     private var circleSubtitle: String? {
         guard let circle = appState.activeCircle else { return nil }
+        if let receiver = receivers.first(where: { $0.id == selectedRecipient }) {
+            return "Caring for \(receiver.name)"
+        }
         let names = circle.recipientNames
         switch names.count {
         case 0: return nil
@@ -443,24 +478,20 @@ struct CirclesView: View {
     private func filterChip(id: String, label: String) -> some View {
         let active = selectedRecipient == id
         return Button { selectedRecipient = id } label: {
-            Text(label)
-                .font(.system(size: 13, weight: .bold, design: .rounded))
-                .foregroundStyle(active ? .white : Color(red: 0.23, green: 0.33, blue: 0.44))
-                .padding(.horizontal, 14).padding(.vertical, 8)
-                .background(
-                    Group {
-                        if active {
-                            LinearGradient(colors: [teal, blue], startPoint: .leading, endPoint: .trailing)
-                        } else {
-                            Color.white
-                        }
-                    }
-                )
-                .clipShape(Capsule())
-                .overlay(Capsule().stroke(Color(red: 0.84, green: 0.89, blue: 0.95), lineWidth: active ? 0 : 1.5))
+            HStack(spacing: 6) {
+                if active { Image(systemName: "checkmark") }
+                Text(label)
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(active ? Color.white : Color.primary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .frame(minWidth: 44, minHeight: 44)
+            .background(active ? selection : surface, in: Capsule())
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .frame(minHeight: 44)
+        .accessibilityLabel(label)
         .accessibilityIdentifier("board-receiver-\(id)")
         .accessibilityAddTraits(active ? .isSelected : [])
     }
@@ -482,36 +513,36 @@ struct CirclesView: View {
     }
 
     private func sectionHeader(_ title: String, count: Int, color: Color) -> some View {
-        HStack(spacing: 7) {
-            Circle().fill(color).frame(width: 7, height: 7)
-            Text(title.uppercased())
-                .font(.system(size: 11, weight: .bold, design: .rounded))
-                .foregroundStyle(color)
-                .tracking(0.7)
-            Text("· \(count)")
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
-                .foregroundStyle(color.opacity(0.65))
-            Spacer()
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title)
+                .font(.headline)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("\(count)")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .fixedSize()
         }
+        .padding(.leading, 12)
+        .overlay(alignment: .leading) {
+            Capsule().fill(color).frame(width: 4)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 
     // MARK: – Task card
 
     private func taskCard(_ task: CareTask) -> some View {
-        Button { selectedTask = task } label: {
-            TaskRowView(task: task, onToggle: { Task { await toggle(task) } })
-        }
-        .buttonStyle(.plain)
-        .id(task.id)
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color(red: 0.85, green: 0.30, blue: 0.50), lineWidth: 2)
-                .opacity(highlightedTaskId == task.id ? 1 : 0)
-                .animation(.easeOut(duration: 0.3), value: highlightedTaskId)
-        )
-        .contextMenu { contextMenuItems(for: task) }
-        .accessibilityIdentifier("task-card-\(task.id)")
-        .accessibilityValue(task.status.label)
+        TaskRowView(task: task, onToggle: { Task { await toggle(task) } }, onOpen: { selectedTask = task })
+            .id(task.id)
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(accent, lineWidth: 2)
+                    .opacity(highlightedTaskId == task.id ? 1 : 0)
+                    .animation(.easeOut(duration: 0.3), value: highlightedTaskId)
+                    .allowsHitTesting(false)
+            )
+            .contextMenu { contextMenuItems(for: task) }
     }
 
     @ViewBuilder
@@ -551,21 +582,19 @@ struct CirclesView: View {
 
     private var emptyStateView: some View {
         VStack(spacing: 14) {
-            Image(systemName: "checkmark.circle.trianglebadge.exclamationmark")
-                .font(.system(size: 40))
-                .foregroundStyle(teal.opacity(0.5))
+            Image(systemName: "checklist")
+                .font(.largeTitle)
+                .foregroundStyle(accent)
             Text("No tasks yet")
-                .font(.system(size: 18, weight: .bold, design: .rounded))
-                .foregroundStyle(dark)
+                .font(.headline)
             Text("Tap + to add a task.")
-                .font(.system(size: 14, weight: .medium, design: .rounded))
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }
         .padding(32)
         .frame(maxWidth: .infinity)
-        .background(Color.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .shadow(color: .black.opacity(0.04), radius: 6, x: 0, y: 2)
+        .background(surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     // MARK: – Task data sections
@@ -684,7 +713,7 @@ struct CirclesView: View {
     private func toggle(_ task: CareTask) async {
         guard let circleId = appState.activeCircle?.id else { return }
         guard task.canToggleCompletion else { return }
-        let next: TaskStatus = task.status == .done ? .pending : .done
+        let next: TaskStatus = (task.status == .done || task.status == .skipped) ? .pending : .done
         if UITestScenario.current != nil {
             applyUITestTaskStatus(task, next)
             return

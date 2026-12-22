@@ -705,6 +705,11 @@ final class CareLoopUITests: XCTestCase {
         capturePlanner("week")
         next.tap()
         capturePlanner("next-week")
+        let day = app.buttons["board-week-day-0"]
+        XCTAssertTrue(day.waitForExistence(timeout: 3))
+        day.tap()
+        XCTAssertTrue(day.isSelected)
+        capturePlanner("selected-day")
         app.buttons["board-week-previous"].tap()
         app.segmentedControls.buttons["List"].tap()
         XCTAssertFalse(next.exists)
@@ -1211,6 +1216,31 @@ final class CareLoopUITests: XCTestCase {
             NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", recurringTaskTitle, "Tomorrow")
         ).firstMatch
         XCTAssertTrue(nextOccurrence.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func test_plannerSkipIsDistinctFromDone() throws {
+        let app = launchApp(arguments: [
+            "-careloop-ui-scenario", "organizer-home",
+            "-careloop-ui-pending-task", "t2", "-careloop-ui-pending-circle", "c1"
+        ])
+        let card = app.buttons["task-card-t2"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        let toggle = app.buttons["task-toggle-t2"]
+        XCTAssertGreaterThanOrEqual(toggle.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(toggle.frame.height, 44)
+        XCTAssertFalse(toggle.frame.intersects(card.frame))
+        XCTAssertEqual(card.value as? String, "Pending")
+        card.press(forDuration: 1.0)
+        let skip = app.buttons["Skip task"].firstMatch
+        XCTAssertTrue(skip.waitForExistence(timeout: 4))
+        skip.tap()
+        let skipped = NSPredicate(format: "value == %@", "Skipped")
+        let changed = expectation(for: skipped, evaluatedWith: card)
+        wait(for: [changed], timeout: 5)
+        XCTAssertTrue(card.label.contains("Skipped"))
+        XCTAssertEqual(app.buttons["task-card-t4"].value as? String, "Done")
+        XCTAssertFalse(app.scrollViews["task-detail-screen"].exists)
     }
 
     @MainActor

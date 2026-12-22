@@ -1178,3 +1178,13 @@ final class PlannerTests: XCTestCase {
         XCTAssertTrue(dates.allSatisfy { $0 == calendar.startOfDay(for: $0) })
     }
 }
+
+final class PlannerRowPresentationTests: XCTestCase {
+    func testOnlyCompletedTasksCreditACompleter() {
+        XCTAssertEqual(TaskStatus.skipped.rowDescription(completedBy: "Alex"), "Skipped")
+        XCTAssertEqual(TaskStatus.done.rowDescription(completedBy: "Alex"), "Done by Alex")
+        XCTAssertEqual(TaskStatus.done.rowDescription(completedBy: nil), "Done")
+        XCTAssertEqual(TaskStatus.pending.rowDescription(completedBy: nil), "Pending")
+        XCTAssertEqual(TaskStatus.inProgress.rowDescription(completedBy: nil), "In Progress")
+    }
+}

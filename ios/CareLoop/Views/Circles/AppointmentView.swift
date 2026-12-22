@@ -78,12 +78,15 @@ private struct AppointmentTime: View {
     @Environment(\.timeZone) private var viewer
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(AppointmentClock.label(instant, in: zone)).font(.subheadline)
+            Label(AppointmentClock.label(instant, in: zone), systemImage: "calendar")
+                .font(.subheadline.weight(.medium))
             if zone.identifier != viewer.identifier {
                 Text("Your time · " + AppointmentClock.label(instant, in: viewer))
                     .font(.subheadline).foregroundStyle(.secondary)
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -194,11 +197,21 @@ private struct AppointmentList: View {
 
     private func eventSection(_ event: Appointment, receiver: CareRecipient) -> some View {
         Section {
-            Text(event.title).font(.headline)
-            if let zone = TimeZone(identifier: event.timeZone) {
-                AppointmentTime(instant: event.startsAt, zone: zone)
-            } else {
-                Text("Original zone unavailable. " + AppointmentClock.label(event.startsAt, in: AppointmentClock.utc))
+            VStack(alignment: .leading, spacing: 8) {
+                Text(event.title).font(.headline)
+                if let zone = TimeZone(identifier: event.timeZone) {
+                    AppointmentTime(instant: event.startsAt, zone: zone)
+                } else {
+                    Text("Original zone unavailable. " + AppointmentClock.label(event.startsAt, in: AppointmentClock.utc))
+                }
+                // Only the creator receives viewer IDs. An empty array for a guest is redacted.
+                if event.canEdit {
+                    Label(event.audienceIds.isEmpty ? "Only me" : "Shared · Additional viewers (\(event.audienceIds.count))",
+                          systemImage: event.audienceIds.isEmpty ? "lock" : "person.2")
+                        .font(.subheadline)
+                } else {
+                    Label("Shared with you", systemImage: "person.2").font(.subheadline)
+                }
             }
             ForEach(tasks.filter { event.taskIds.contains($0.id) && $0.recipientId == receiver.id }) {
                 AppointmentTaskLabel(task: $0)
@@ -248,13 +261,14 @@ private struct AppointmentList: View {
 private struct AppointmentTaskLabel: View {
     let task: CareTask
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(task.title)
-            Text([task.status.label, task.assignee?.name,
-                  task.dueAt?.formatted(date: .abbreviated, time: .shortened)]
-                .compactMap { $0 }.joined(separator: " · "))
-                .foregroundStyle(.secondary).font(.caption)
+        VStack(alignment: .leading, spacing: 5) {
+            Text(task.title).font(.body.weight(.medium))
+            Text(task.status.label + " · " + (task.assignee?.name ?? (task.assigneeId == nil ? "Unassigned" : "Check assignee")))
+            Text(task.dueAt.map { "Due " + $0.formatted(date: .abbreviated, time: .shortened) + " · " + TimeZone.current.identifier } ?? "No deadline")
         }
+        .font(.subheadline)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -340,6 +354,7 @@ private struct AppointmentEditor: View {
                     }
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .disabled(saving)
             .navigationTitle(review ? "Review appointment" : receiver.name)
             .navigationBarTitleDisplayMode(.inline)
@@ -392,11 +407,21 @@ private struct AppointmentEditor: View {
         Section("Appointment for " + receiver.name) {
             TextField("Title", text: $title)
             if cleanTitle.utf16.count > 160 { Text("Use up to 160 characters.") }
-            Button("Time zone · " + zoneID) { query = ""; showZones = true }
-                .frame(minHeight: 44)
-            DatePicker("Local date and time", selection: $wall, displayedComponents: [.date, .hourAndMinute])
-                .environment(\.timeZone, AppointmentClock.utc)
-                .onChange(of: wall) { _ in selectedInstant = nil }
+            Button {
+                query = ""
+                showZones = true
+            } label: {
+                Label("Time zone · " + zoneID.replacingOccurrences(of: "_", with: " "), systemImage: "globe")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: 44)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Local date and time").font(.subheadline.weight(.medium)).accessibilityHidden(true)
+                DatePicker("Local date and time", selection: $wall, displayedComponents: [.date, .hourAndMinute])
+                    .labelsHidden()
+                    .environment(\.timeZone, AppointmentClock.utc)
+                    .onChange(of: wall) { _ in selectedInstant = nil }
+            }
             if let zone {
                 if options.isEmpty {
                     Text("This time is skipped in the selected zone. Choose another time.")
@@ -453,23 +478,29 @@ private struct AppointmentEditor: View {
     }
 
     private var sharing: some View {
-        Section("Who can see this appointment?") {
+        Section {
             if audience.isEmpty { Label("Only me", systemImage: "lock") }
             ForEach(guests) { guest in
                 Toggle(guestName(guest), isOn: selection($audience, guest.id)).frame(minHeight: 44)
             }
-            Text("Sharing does not grant access to linked tasks.").font(.footnote)
+        } header: {
+            Text("Who can see this appointment?")
+        } footer: {
+            Text("Sharing does not grant access to linked tasks.")
         }
     }
 
     private var linking: some View {
-        Section("Link existing tasks") {
+        Section {
             if tasks.isEmpty { Text("No tasks available for this receiver.") }
             ForEach(tasks) { task in
                 Toggle(isOn: selection($links, task.id)) { AppointmentTaskLabel(task: task) }
                     .frame(minHeight: 44)
             }
-            Text("Each task keeps its own deadline and assignment.").font(.footnote)
+        } header: {
+            Text("Link existing tasks")
+        } footer: {
+            Text("Each task keeps its own deadline and assignment.")
         }
     }
 
@@ -503,12 +534,19 @@ private struct AppointmentEditor: View {
 
     private var preview: some View {
         Group {
-            Section(receiver.name) {
-                Text(cleanTitle).font(.headline)
-                if let instant, let zone { AppointmentTime(instant: instant, zone: zone) }
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(cleanTitle).font(.title3.weight(.semibold))
+                    Label("For " + receiver.name, systemImage: "person")
+                    if let instant, let zone { AppointmentTime(instant: instant, zone: zone) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
             }
             Section("Visible to") {
-                Text(audience.isEmpty ? "Only me" : "You")
+                HStack {
+                    Image(systemName: audience.isEmpty ? "lock" : "person.2").accessibilityHidden(true)
+                    Text(audience.isEmpty ? "Only me" : "You").font(.headline)
+                }
                 ForEach(guests.filter { audience.contains($0.id) }) { Text(guestName($0)) }
             }
             Section("Linked tasks · Dates unchanged") {

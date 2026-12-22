@@ -106,12 +106,17 @@ struct HandoffView: View {
 
     var body: some View {
         Form {
-            if let receipt { Text(receipt).font(.headline) }
             if let failure {
                 Text(failure)
                 Button("Refresh status") { Task { await load() } }
             } else if let state, let freshTask, actor == appState.currentUser?.id,
                       appState.activeCircle?.id == task.circleId {
+                if let receipt {
+                    HStack {
+                        Image(systemName: "checkmark.circle.fill").accessibilityHidden(true)
+                        Text(receipt).font(.headline)
+                    }
+                }
                 details(freshTask, state)
                 if state.actions.contains("offer") { offer(state) }
                 responses(state)
@@ -137,23 +142,40 @@ struct HandoffView: View {
         }
     }
 
-    private func details(_ item: CareTask, _ status: HandoffState) -> some View {
+    @ViewBuilder private func details(_ item: CareTask, _ status: HandoffState) -> some View {
         Section("This task only") {
-            Text(item.title).font(.headline)
-            if let name = item.recipient?.name { Text(name) }
-            if let due = item.dueAt { Text("Due \(local(due))") }
-            let owner = status.ownerId == actor ? "You" : (item.assignee?.name ?? "Current assignee")
-            Text("Assigned to \(owner)")
+            VStack(alignment: .leading, spacing: 6) {
+                Text(item.title).font(.title3.weight(.semibold))
+                if let name = item.recipient?.name { Label("For " + name, systemImage: "person") }
+                if let due = item.dueAt { Label("Due \(local(due))", systemImage: "clock").font(.subheadline) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            // A confirmed acceptance can change the owner before the task list refreshes.
+            if status.ownerId == actor {
+                Text("Assigned to You").font(.headline)
+            } else if item.assigneeId == status.ownerId, let name = item.assignee?.name {
+                Text("Assigned to \(name)").font(.headline)
+            } else {
+                Text("Refresh the task to check the assignee.")
+            }
             if status.uncovered {
                 Label("Needs coverage. Assignment does not confirm help.", systemImage: "exclamationmark.triangle")
             }
-            if let expires = status.expiresAt {
-                Text(status.actions.contains("accept") ? "You’ve been asked to help." : "A response is pending.")
-                Text("Expires \(local(expires))")
-                Text("The assignment stays in place until acceptance.")
-            }
             if status.actions.isEmpty && status.pendingID == nil {
                 Text("No coverage actions available.").foregroundStyle(.secondary)
+            }
+        }
+        if status.pendingID != nil, let expires = status.expiresAt {
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(status.actions.contains("accept") ? "You’ve been asked to help." : "A response is pending.")
+                        .font(.headline)
+                    Text("Expires \(local(expires))").font(.subheadline)
+                }
+            } header: {
+                Label("Pending request", systemImage: "hourglass")
+            } footer: {
+                Text("The assignment stays in place until acceptance.")
             }
         }
     }
@@ -220,6 +242,7 @@ struct HandoffView: View {
         request = token
         state = nil
         freshTask = nil
+        receipt = nil
         helperID = ""
         confirmation = nil
         failure = nil
