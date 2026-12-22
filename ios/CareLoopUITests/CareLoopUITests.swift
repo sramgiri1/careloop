@@ -685,15 +685,26 @@ final class CareLoopUITests: XCTestCase {
     }
 
     @MainActor
+    private func capturePlanner(_ name: String) {
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = "Planner-" + name
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
+    @MainActor
     func test_plannerReceiverWeek() throws {
         let app = launchApp(arguments: ["-careloop-ui-scenario", "organizer-home"])
         tapQuickAction("receiver-summary-r1", in: app)
         let week = app.segmentedControls.buttons["Week"]
         XCTAssertTrue(week.waitForExistence(timeout: 6))
+        capturePlanner("list")
         week.tap()
         let next = app.buttons["board-week-next"]
         XCTAssertTrue(next.waitForExistence(timeout: 5))
+        capturePlanner("week")
         next.tap()
+        capturePlanner("next-week")
         app.buttons["board-week-previous"].tap()
         app.segmentedControls.buttons["List"].tap()
         XCTAssertFalse(next.exists)
@@ -710,6 +721,7 @@ final class CareLoopUITests: XCTestCase {
         XCTAssertTrue(app.images["receiver-plan-badge-r1"].exists)
         XCTAssertTrue(app.images["receiver-plan-badge-r2"].exists)
         XCTAssertTrue(app.staticTexts["Task Board"].exists)
+        capturePlanner("organizer")
         dashboard.swipeUp()
         XCTAssertTrue(app.staticTexts["People & Access"].waitForExistence(timeout: 3))
     }
@@ -1081,6 +1093,7 @@ final class CareLoopUITests: XCTestCase {
         XCTAssertTrue(app.images["receiver-plan-badge-r1"].exists)
         XCTAssertFalse(app.buttons["quick-action-upgrade-premium"].exists)
         XCTAssertTrue(app.staticTexts["My Task Board"].exists)
+        capturePlanner("caregiver")
     }
 
     @MainActor
@@ -1510,6 +1523,7 @@ final class CareLoopUITests: XCTestCase {
 
         XCTAssertTrue(app.scrollViews["care-receiver-home"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Lunchtime hydration check"].exists)
+        capturePlanner("receiver")
 
         app.buttons["receiver-next-task-primary"].tap()
 
@@ -1588,6 +1602,7 @@ final class CareLoopUITests: XCTestCase {
         app.launch()
         tapQuickAction(call, in: app)
         XCTAssertTrue(app.staticTexts[marker].waitForExistence(timeout: 10))
+        capturePlanner("private")
         app.buttons["Mark call complete"].tap()
         let confirm = app.buttons["Mark complete"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
@@ -1611,11 +1626,13 @@ final class CareLoopUITests: XCTestCase {
         typeText(into: app.textFields["Title"], text: title)
         app.buttons["Review"].tap()
         XCTAssertTrue(app.staticTexts["Only me"].waitForExistence(timeout: 5))
+        capturePlanner("review")
         let save = app.navigationBars.buttons["Save"]
         XCTAssertTrue(save.waitForExistence(timeout: 5))
         save.tap()
         waitForDisappearance(of: save, timeout: 10)
         XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 10))
+        capturePlanner("saved")
         let data = try await plannerRequest("/circles/\(session.circleId)/appointments", token: session.token)
         let rows = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
         XCTAssertEqual(rows.count, 1)
@@ -1660,6 +1677,7 @@ final class CareLoopUITests: XCTestCase {
         row.tap()
         let accept = app.buttons["Accept responsibility"].firstMatch
         XCTAssertTrue(accept.waitForExistence(timeout: 10))
+        capturePlanner("offer")
         accept.tap()
         let dialog = app.sheets.buttons["Accept responsibility"].firstMatch
         if dialog.waitForExistence(timeout: 2) { dialog.tap() }
@@ -1674,5 +1692,6 @@ final class CareLoopUITests: XCTestCase {
         let accepted = try XCTUnwrap(JSONSerialization.jsonObject(with: after) as? [String: Any])
         XCTAssertEqual(accepted["ownerId"] as? String, helperUser.id)
         XCTAssertNil(accepted["pendingID"] as? String)
+        capturePlanner("accepted")
     }
 }

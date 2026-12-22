@@ -79,3 +79,10 @@ xcodebuild test -project CareLoop.xcodeproj -scheme CareLoop -configuration Debu
 for method in testOpenOrderAndExclusions testLocalWeekAcrossClockChange "${methods[@]}"; do
     grep -E "Test [Cc]ase .*[^[:alnum:]_]${method}[^[:alnum:]_].*passed" "$run/test.log" >/dev/null || fail "Missing pass for $method"
 done
+
+# Keep only explicit, named screenshots from the disposable CI test fixtures.
+if [[ "${GITHUB_ACTIONS:-}" == true && "${CARELOOP_FULL_REGRESSION:-}" == 1 ]]; then
+    bundle=$(find "$run/DerivedData/Logs/Test" -name '*.xcresult' -type d -print -quit)
+    xcrun xcresulttool export attachments --path "$bundle" --output-path "$run/images"
+    python3 ../scripts/planner-gallery.py "$run/images" "$RUNNER_TEMP/planner-gallery" "$runtime" "$model"
+fi
