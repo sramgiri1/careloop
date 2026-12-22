@@ -1,3 +1,4 @@
+import { plannerAudience } from '../lib/planner.js';
 import { randomUUID } from "node:crypto";
 import { assertRequestMember, logEvent, requireAuthenticatedUser } from "../lib/roles.js";
 import { deliverTaskNotification } from "../lib/push.js";
@@ -306,7 +307,16 @@ export default async function tasks(app) {
   }
 
   // POST /circles/:circleId/tasks
-  app.post("/circles/:circleId/tasks", async (req, reply) => {
+  app.post("/circles/:circleId/tasks", (req, reply) => create(req, reply, "legacy"));
+  app.post("/circles/:circleId/planner/preview", (req, reply) => create(req, reply, "preview"));
+  app.post("/circles/:circleId/planner/confirm", (req, reply) => create(req, reply, "confirm"));
+  async function create(req, reply, mode) {
+    const planned = mode !== "legacy";
+    const {command, revision} = req.body ?? {};
+    if (planned && (typeof req.body?.recipientId !== "string" || !req.body.recipientId.trim()
+        || typeof command !== "string" || !/^[0-9a-f-]{36}$/i.test(command))) {
+      return reply.code(400).send({error: "Choose a care receiver and start a fresh review"});
+    }
     const { title, notes, dueAt, priority, creatorId, assigneeId, recurrence, recipientId } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
     if (!authenticatedUserId) return;
@@ -340,6 +350,11 @@ export default async function tasks(app) {
     let task;
     try {
       task = await db.$transaction(async (tx) => {
+        if (planned) {
+          const current = await tx.circleMember.findUnique({ where: {id: member.id} });
+          if (!current || current.role !== member.role || current.circleId !== member.circleId ||
+              current.userId !== authenticatedUserId) throw createHttpError("Access changed",403);
+        }
         const assignmentContext = await assignmentContextForMember(
           tx,
           req.params.circleId,
@@ -365,7 +380,23 @@ export default async function tasks(app) {
         assertRecurringFeatureAccess(receiver, normalizedRecurrence);
         assertAssigneeAllowed(assigneeId, receiver);
 
+        const plannerCommand = planned ? authenticatedUserId + "/" + command : null;
+        if (planned) {
+          const circleMembers = await tx.circleMember.findMany({
+            where:{circleId:member.circleId}, include:{user:{select:{name:true}}}
+          });
+          const review = plannerAudience({ member, receiver, circleMembers,
+            activeRecipientAccesses: assignmentContext.activeRecipientAccesses,
+            input: { command, title, notes, dueDate, priority, normalizedRecurrence, assigneeId } });
+          if (!review) throw createHttpError("This assignee cannot see this task",403);
+          if (mode === "preview") return review;
+          if (revision !== review.revision) throw createHttpError("Review the changed audience or task again",409);
+          if (await tx.task.findUnique({where:{plannerCommand}})) {
+            throw createHttpError("Already submitted. Check the task board.",409);
+          }
+        }
         const createdTask = await createTaskRecord(tx, {
+          ...(planned ? {plannerCommand} : {}),
           title,
           notes: notes ?? null,
           priority: priority ?? "NORMAL",
@@ -397,10 +428,12 @@ export default async function tasks(app) {
         });
 
         return decorateTaskForMember(createdTask, member, assignmentContext);
-      });
+      }, ...(planned ? [{isolationLevel:"Serializable"}] : []));
     } catch (error) {
+      if (planned && !error.statusCode) return reply.code(409).send({error:"Refresh and review this task again."});
       return reply.code(error.statusCode ?? 400).send({ error: error.message });
     }
+    if (mode === "preview") return reply.send(task);
 
     if (task.assigneeId) {
       const assigneeMember = await db.circleMember.findUnique({
@@ -412,6 +445,23 @@ export default async function tasks(app) {
     }
 
     return reply.code(201).send(task);
+  }
+
+  app.get("/circles/:circleId/briefing/:receiverId", async (req, reply) => {
+    reply.header("Cache-Control","private, no-store");
+    const {circleId, receiverId} = req.params;
+    const member = await assertRequestMember(db, circleId, req, reply);
+    if (!member) return;
+    const asOf = new Date();
+    const ctx = await accessContextForMember(circleId, member);
+    const receiver = ctx.recipients.find(r => r.id === receiverId);
+    if (!receiver || !canCreateTaskWithAccess({member, receiver, accessContext:ctx}))
+      return reply.code(403).send({error:"Receiver access required"});
+    const tasks = filterVisibleTasks(await db.task.findMany({
+      where:{circleId, recipientId:receiverId,archivedAt:null}, include:taskInclude,orderBy:taskListOrder
+    }),{member,userId:member.userId,accessContext:ctx});
+    return {asOf, userID:member.userId, tasks:tasks.map(t=>decorateTaskForMember(t,member,ctx)),
+      changes:tasks.map(t=>({id:t.id, at:t.updatedAt}))};
   });
 
   // GET /circles/:circleId/tasks

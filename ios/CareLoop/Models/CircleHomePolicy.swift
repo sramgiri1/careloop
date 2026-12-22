@@ -78,3 +78,15 @@ private extension CareTask {
         status == .done || status == .skipped
     }
 }
+
+/// Shared by the dashboard and board. The API already scopes rows by role.
+enum PlannerOrder {
+    static func open(_ tasks: [CareTask]) -> [CareTask] {
+        tasks.filter { $0.status != .done && $0.status != .skipped && $0.archivedAt == nil }
+            .sorted { lhs, rhs in
+                let a = lhs.dueAt ?? .distantFuture
+                let b = rhs.dueAt ?? .distantFuture
+                return a == b ? lhs.id < rhs.id : a < b
+            }
+    }
+}

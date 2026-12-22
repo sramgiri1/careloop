@@ -115,6 +115,7 @@ model Invitation {
 }
 
 model CareRecipient {
+  careEvents CareEvent[]
   id                       String                        @id @default(cuid())
   name                     String
   relationship             String?
@@ -149,6 +150,8 @@ model CareRecipient {
 }
 
 model CircleMember {
+  createdCareEvents CareEvent[]
+  careEventViews CareEventViewer[]
   id       String   @id @default(cuid())
   role     Role     @default(MEMBER)
   joinedAt DateTime @default(now())
@@ -219,6 +222,9 @@ model PremiumUpgradeRequest {
 }
 
 model Task {
+  handoff TaskHandoff?
+  careEventLinks CareEventTask[]
+  plannerCommand String? @unique
   id                  String              @id @default(cuid())
   title               String
   notes               String?
@@ -424,4 +430,59 @@ enum InvitationStatus {
   DECLINED
   REVOKED
   EXPIRED
+}
+
+model CareEvent {
+  id              String   @id @default(cuid())
+  recipientId     String
+  creatorMemberId String
+  title           String
+  startsAt        DateTime
+  timeZone        String
+  version         Int      @default(1)
+  needs           String[] @default([])
+  recipient       CareRecipient @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  creator         CircleMember @relation(fields: [creatorMemberId], references: [id], onDelete: Cascade)
+  links           CareEventTask[]
+  viewers         CareEventViewer[]
+  @@index([recipientId, startsAt])
+  @@index([creatorMemberId])
+}
+
+model CareEventTask {
+  eventId String
+  taskId String
+  event CareEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  @@id([eventId, taskId])
+  @@index([taskId])
+}
+
+model CareEventViewer {
+  eventId String
+  memberId String
+  grantStamp String
+  event CareEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  member CircleMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  @@id([eventId, memberId])
+  @@index([memberId])
+}
+
+model TaskHandoff {
+  taskId String @id
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  revision String
+  ownerId String
+  recipientId String
+  uncovered Boolean @default(false)
+  pendingID String?
+  offeredBy String?
+  helperId String?
+  expiresAt DateTime?
+  offerStamp String?
+  acceptedFor String?
+  updatedAt DateTime @updatedAt
+  @@index([helperId, expiresAt])
+  @@index([acceptedFor])
+  @@index([uncovered])
 }

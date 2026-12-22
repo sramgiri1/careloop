@@ -184,10 +184,9 @@ extension APIClient {
         try await get("/circles/\(circleId)/tasks")
     }
 
-    func createTask(circleId: String, title: String, notes: String?, dueAt: Date?,
-                    priority: TaskPriority, assigneeId: String?,
-                    recipientId: String?,
-                    recurrence: TaskRecurrence?) async throws -> CareTask {
+    func previewTask(circleId: String, title: String, notes: String?, dueAt: Date?,
+                     priority: TaskPriority, assigneeId: String?, recipientId: String?,
+                     recurrence: TaskRecurrence?, command: String) async throws -> TaskReview {
         var body: [String: Any] = [
             "title": title,
             "priority": priority.rawValue,
@@ -199,6 +198,31 @@ extension APIClient {
             body["dueAt"] = ISO8601DateFormatter().string(from: due)
         }
         body["recurrence"] = recurrencePayload(from: recurrence)
+        body["command"] = command
+        return try await postAny("/circles/\(circleId)/planner/preview", body: body)
+    }
+
+    func createTask(circleId: String, title: String, notes: String?, dueAt: Date?,
+                    priority: TaskPriority, assigneeId: String?,
+                    recipientId: String?,
+                    recurrence: TaskRecurrence?, reviewCommand: String? = nil, revision: String? = nil) async throws -> CareTask {
+        var body: [String: Any] = [
+            "title": title,
+            "priority": priority.rawValue,
+        ]
+        body["notes"] = notes.map { $0 as Any } ?? NSNull()
+        body["assigneeId"] = assigneeId.map { $0 as Any } ?? NSNull()
+        body["recipientId"] = recipientId.map { $0 as Any } ?? NSNull()
+        if let due = dueAt {
+            body["dueAt"] = ISO8601DateFormatter().string(from: due)
+        }
+        body["recurrence"] = recurrencePayload(from: recurrence)
+        if let reviewCommand {
+            guard let revision else { throw APIError.httpError(409, "Review required") }
+            body["command"] = reviewCommand
+            body["revision"] = revision
+            return try await postAny("/circles/\(circleId)/planner/confirm", body: body)
+        }
         return try await postAny("/circles/\(circleId)/tasks", body: body)
     }
 
@@ -413,4 +437,11 @@ struct InvitationDeclineResult: Decodable { let declined: Bool }
 enum TaskSeriesScope: String {
     case occurrence = "THIS_OCCURRENCE"
     case series = "SERIES"
+}
+
+
+struct TaskReview: Decodable, Identifiable {
+    let revision: String
+    let audience: [String]
+    var id: String { revision }
 }

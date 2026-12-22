@@ -1,6 +1,9 @@
 import SwiftUI
 
 struct NewTaskView: View {
+    let plannerReview: Bool
+    @State private var command = UUID().uuidString
+    @State private var review: TaskReview?
     let circleId:   String
     let creatorId:  String
     let members:    [CircleMember]
@@ -48,7 +51,8 @@ struct NewTaskView: View {
     @State private var paywallRecipient: CareRecipient?
     @State private var upgradeRequestRecipientIds = Set<String>()
 
-    init(circleId: String, creatorId: String, members: [CircleMember], recipients: [CareRecipient], isAdmin: Bool, onCreated: @escaping (CareTask) -> Void) {
+    init(circleId: String, creatorId: String, members: [CircleMember], recipients: [CareRecipient], isAdmin: Bool, plannerReview: Bool = false, onCreated: @escaping (CareTask) -> Void) {
+        self.plannerReview = plannerReview
         self.circleId   = circleId
         self.creatorId  = creatorId
         self.members    = members
@@ -92,7 +96,9 @@ struct NewTaskView: View {
                         }
                     }
 
-                    if activeRecipients.count != 1 || activeRecipients.isEmpty { recipientCard }
+                    if activeRecipients.count == 1, let chosen = activeRecipients.first {
+                            Label(chosen.name, systemImage: "person.fill").font(.headline)
+                        } else { recipientCard }
                     priorityCard
                     if !activeRecipients.isEmpty && !availableAssignees.isEmpty { assigneeCard }
                     notesCard
@@ -119,12 +125,23 @@ struct NewTaskView: View {
                     if loading {
                         ProgressView().scaleEffect(0.8)
                     } else {
-                        Button("Add") { Task { await save() } }
+                        Button(plannerReview ? "Review" : "Add") {
+                            Task { if plannerReview { await preview() } else { await save() } }
+                        }
                             .fontWeight(.semibold)
                             .accessibilityIdentifier("new-task-submit-button")
                             .disabled(cannotSave)
                     }
                 }
+            }
+            .alert(item: $review) { value in
+                Alert(title: Text("Create circle task?"),
+                      message: Text(title + "\n" + (selectedRecipientModel?.name ?? "") +
+                        "\nTask and entered notes visible to " + value.audience.joined(separator: ", ") +
+                        ". Access can change. The title may appear in circle activity and notifications. Your private question stays on this device."),
+                      primaryButton: .default(Text("Create task")) {
+                        Task { await save(revision: value.revision) }
+                      }, secondaryButton: .cancel())
             }
             .onChange(of: freq)      { _ in seedWeekdayIfNeeded() }
             .onChange(of: startDate) { _ in seedWeekdayIfNeeded() }
@@ -764,17 +781,27 @@ struct NewTaskView: View {
         }
     }
 
-    private func save() async {
+    private func preview() async {
+        loading = true
+        defer { loading = false }
+        do {
+            review = try await APIClient.shared.previewTask(circleId: circleId, title: title.trimmingCharacters(in: .whitespacesAndNewlines),
+                notes: notes.isEmpty ? nil : notes, dueAt: computedDueAt, priority: priority,
+                assigneeId: assigneeId, recipientId: recipientId, recurrence: computedRecurrence, command: command)
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func save(revision: String? = nil) async {
         loading = true
         do {
-            let created = try await createTask()
+            let created = try await createTask(revision: revision)
             onCreated(created)
             dismiss()
         } catch { self.error = error.localizedDescription }
         loading = false
     }
 
-    private func createTask() async throws -> CareTask {
+    private func createTask(revision: String?) async throws -> CareTask {
         if UITestScenario.current != nil {
             let created = makeUITestTask()
             appendUITestTask(created)
@@ -789,7 +816,8 @@ struct NewTaskView: View {
             priority:    priority,
             assigneeId:  assigneeId,
             recipientId: recipientId.isEmpty ? nil : recipientId,
-            recurrence:  computedRecurrence
+            recurrence:  computedRecurrence,
+            reviewCommand: plannerReview ? command : nil, revision: revision
         )
     }
 

@@ -2,6 +2,11 @@
 // Run: node --test test/sprint2.test.js
 
 // Set env before any module-level reads (override shell env for isolation)
+// Keep active and lapsed StoreKit fixtures on the intended side of today's clock.
+function premiumDate(days) {
+  return new Date(Date.now() + days * 86_400_000);
+}
+
 process.env.AUTH_TOKEN_SECRET  = "test-auth-secret";
 process.env.DISABLE_SCHEDULER = "true";
 process.env.RESEND_API_KEY     = "";   // force simulated email mode
@@ -3044,8 +3049,8 @@ describe("circle membership management", () => {
         recipientId: "cr1",
         status: "ACTIVE",
         source: "APP_STORE",
-        startsAt: new Date("2026-04-01T00:00:00.000Z"),
-        expiresAt: new Date("2026-07-01T00:00:00.000Z"),
+        startsAt: premiumDate(-7),
+        expiresAt: premiumDate(30),
         appleOriginalTransactionId: "otx-add-receiver",
         appleProductId: "com.careloop.ios.premium.monthly",
         purchasedById: "u1",
@@ -3748,8 +3753,8 @@ describe("receiver-scoped access control", () => {
           recipientId: "cr1",
           status: "ACTIVE",
           source: "APP_STORE",
-          startsAt: new Date("2026-04-01T00:00:00.000Z"),
-          expiresAt: new Date("2026-06-01T00:00:00.000Z"),
+          startsAt: premiumDate(-7),
+          expiresAt: premiumDate(30),
           appleOriginalTransactionId: "otx-premium-cr1",
           appleProductId: "com.careloop.ios.premium.yearly",
           purchasedById: "u1",
@@ -4226,7 +4231,7 @@ describe("receiver-scoped access control", () => {
       payload: {
         userId: "u1",
         source: "APP_STORE",
-        expiresAt: "2026-06-01T00:00:00.000Z",
+        expiresAt: premiumDate(30).toISOString(),
         appleOriginalTransactionId: "otx-premium-cr2",
         appleProductId: "com.careloop.ios.premium.monthly",
       },
@@ -4362,7 +4367,7 @@ describe("receiver-scoped access control", () => {
           userId: "u1",
           source: "APP_STORE",
           status,
-          expiresAt: "2026-07-01T00:00:00.000Z",
+          expiresAt: premiumDate(30).toISOString(),
           appleOriginalTransactionId: `otx-${status.toLowerCase()}`,
           appleProductId: "com.careloop.ios.premium.monthly",
         },
@@ -4457,7 +4462,7 @@ describe("receiver-scoped access control", () => {
       payload: {
         userId: "u1",
         source: "APP_STORE",
-        expiresAt: "2026-01-01T00:00:00.000Z",
+        expiresAt: premiumDate(-7).toISOString(),
         appleOriginalTransactionId: "otx-expired-cr2",
         appleProductId: "com.careloop.ios.premium.monthly",
       },
@@ -4683,8 +4688,8 @@ describe("POST /circles/:circleId/tasks — Reminder creation", () => {
         recipientId: "cr1",
         status: "ACTIVE",
         source: "APP_STORE",
-        startsAt: new Date("2026-04-01T00:00:00.000Z"),
-        expiresAt: new Date("2026-06-01T00:00:00.000Z"),
+        startsAt: premiumDate(-7),
+        expiresAt: premiumDate(30),
         appleOriginalTransactionId: "otx-reminders",
         appleProductId: "com.careloop.ios.premium.monthly",
         purchasedById: "u1",
@@ -5110,8 +5115,8 @@ describe("GET /circles/:id/insights/completion", () => {
           recipientId: "cr1",
           status: "ACTIVE",
           source: "APP_STORE",
-          startsAt: new Date("2026-04-01T00:00:00.000Z"),
-          expiresAt: new Date("2026-06-01T00:00:00.000Z"),
+          startsAt: premiumDate(-7),
+          expiresAt: premiumDate(30),
           appleOriginalTransactionId: "otx-insights-1",
           appleProductId: "com.careloop.ios.premium.monthly",
           purchasedById: "u1",
@@ -5123,8 +5128,8 @@ describe("GET /circles/:id/insights/completion", () => {
           recipientId: "cr2",
           status: "ACTIVE",
           source: "APP_STORE",
-          startsAt: new Date("2026-04-01T00:00:00.000Z"),
-          expiresAt: new Date("2026-06-01T00:00:00.000Z"),
+          startsAt: premiumDate(-7),
+          expiresAt: premiumDate(30),
           appleOriginalTransactionId: "otx-insights-2",
           appleProductId: "com.careloop.ios.premium.monthly",
           purchasedById: "u1",
