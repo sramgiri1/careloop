@@ -416,9 +416,11 @@ extension APIClient {
         userId: String,
         notifAssignments: Bool? = nil,
         notifEscalations: Bool? = nil,
-        notifDigest: Bool? = nil
+        notifDigest: Bool? = nil,
+        notificationPreview: String? = nil
     ) async throws -> CareUser {
         var body: [String: Any] = [:]
+        if let notificationPreview { body["notificationPreview"] = notificationPreview }
         if let v = notifAssignments { body["notifAssignments"] = v }
         if let v = notifEscalations { body["notifEscalations"] = v }
         if let v = notifDigest      { body["notifDigest"]      = v }

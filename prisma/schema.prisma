@@ -19,6 +19,7 @@ model User {
   notifAssignments     Boolean   @default(true)
   notifEscalations     Boolean   @default(true)
   notifDigest          Boolean   @default(true)
+  notificationPreview String    @default("private")
   termsAcceptedAt      DateTime?
   termsAcceptedVersion String?
   createdAt            DateTime  @default(now())

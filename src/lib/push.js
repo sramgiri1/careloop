@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import https from "https";
+import http2 from "node:http2";
 import { Resend } from "resend";
 
 const APNS_KEY_ID = process.env.APNS_KEY_ID || "";
@@ -34,7 +34,7 @@ function createApnsJwt() {
   const signer = crypto.createSign("sha256");
   signer.update(unsigned);
   signer.end();
-  const signature = signer.sign(APNS_KEY);
+  const signature = signer.sign({ key: APNS_KEY, dsaEncoding: "ieee-p1363" });
   cachedApnsIssuedAt = now;
   cachedApnsToken = `${unsigned}.${base64url(signature)}`;
   return cachedApnsToken;
@@ -92,47 +92,38 @@ async function sendApns({ pushToken, payload }) {
     return { delivered: false, simulated: true, channel: "PUSH", reason: "apns_not_configured", payload };
   }
 
-  const body = JSON.stringify(payload);
-  const token = createApnsJwt();
-
   return new Promise((resolve) => {
-    const req = https.request(
-      {
-        hostname: APNS_HOST,
-        path: `/3/device/${pushToken}`,
-        method: "POST",
-        headers: {
-          authorization: `bearer ${token}`,
-          "apns-topic": APNS_TOPIC,
-          "content-type": "application/json",
-          "content-length": Buffer.byteLength(body),
-        },
-      },
-      (res) => {
-        const chunks = [];
-        res.on("data", (chunk) => chunks.push(chunk));
-        res.on("end", () => {
-          const responseBody = Buffer.concat(chunks).toString("utf8");
-          if (res.statusCode && res.statusCode >= 200 && res.statusCode < 300) {
-            resolve({ delivered: true, channel: "PUSH", statusCode: res.statusCode, responseBody });
-            return;
-          }
-          resolve({
-            delivered: false,
-            channel: "PUSH",
-            statusCode: res.statusCode ?? 500,
-            responseBody,
-            reason: "apns_request_failed",
-          });
-        });
-      }
-    );
-
-    req.on("error", (error) => {
-      resolve({ delivered: false, channel: "PUSH", reason: error.message });
-    });
-    req.write(body);
-    req.end();
+    let client;
+    const finish = (result) => {
+      clearTimeout(timer);
+      client?.destroy();
+      resolve({ channel: "PUSH", ...result });
+    };
+    const failed = () => finish({ delivered: false, reason: "apns_request_failed" });
+    const timer = setTimeout(failed, 10000);
+    try {
+      const token = createApnsJwt();
+      client = http2.connect("https://" + APNS_HOST);
+      client.on("error", failed);
+      const stream = client.request({
+        ":method": "POST",
+        ":path": "/3/device/" + encodeURIComponent(pushToken),
+        authorization: "bearer " + token,
+        "apns-topic": APNS_TOPIC,
+        "apns-push-type": "alert",
+        "content-type": "application/json"
+      });
+      let statusCode, responseBody = "";
+      stream.on("error", failed);
+      stream.on("response", headers => { statusCode = headers[":status"]; });
+      stream.setEncoding("utf8");
+      stream.on("data", chunk => { responseBody += chunk; });
+      stream.on("end", () => finish({
+        delivered: statusCode === 200, statusCode, responseBody,
+        ...(statusCode === 200 ? {} : { reason: "apns_request_failed" })
+      }));
+      stream.end(JSON.stringify(payload));
+    } catch { failed(); }
   });
 }
 
@@ -168,6 +159,32 @@ function taskEmailHtml({ heading, taskTitle, body, circleName }) {
 </html>`;
 }
 
+export function taskPushPayload(user, userId, task, type, extra) {
+  const content = taskNotificationContent(type, task.title, extra);
+  const detailed = user.notificationPreview === "detailed";
+  const balanced = user.notificationPreview === "balanced";
+  const completed = type === "taskCompletedForRecipient" || type === "recipientCompletedTask";
+  const taskAlert = !completed && task.assigneeId === userId && detailed;
+  const circle = task.circleId ?? task.circle?.id;
+  return {
+    aps: {
+      alert: detailed ? { title: content.title, body: content.body } : {
+        title: balanced ? (completed ? "Task completed" : "Care reminder") : "CareLoop",
+        body: "Open CareLoop to review an update."
+      },
+      sound: "default",
+      category: taskAlert ? (task.dueAt ? "CARE_DUE" : "CARE_TASK") : "CARE_VIEW",
+      "thread-id": circle || "careloop"
+    },
+    userId,
+    issuedAt: Date.now(),
+    taskId: task.id,
+    circleId: task.circleId ?? task.circle?.id ?? null,
+    recipientId: task.recipientId ?? task.recipient?.id ?? null,
+    type,
+  };
+}
+
 export async function deliverTaskNotification({ db, userId, task, type, extra }) {
   const user = await db.user.findUnique({ where: { id: userId } });
   if (!user) {
@@ -186,16 +203,7 @@ export async function deliverTaskNotification({ db, userId, task, type, extra })
     return { delivered: false, channel: "NONE", reason: "notifications_disabled_by_user" };
 
   const content = taskNotificationContent(type, task.title, extra);
-  const payload = {
-    aps: {
-      alert: { title: content.title, body: content.body },
-      sound: "default",
-    },
-    taskId: task.id,
-    circleId: task.circleId ?? task.circle?.id ?? null,
-    recipientId: task.recipientId ?? task.recipient?.id ?? null,
-    type,
-  };
+  const payload = taskPushPayload(user, userId, task, type, extra);
 
   if (user.pushToken) {
     const pushResult = await sendApns({ pushToken: user.pushToken, payload });

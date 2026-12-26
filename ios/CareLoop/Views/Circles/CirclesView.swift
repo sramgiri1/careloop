@@ -45,7 +45,12 @@ struct CirclesView: View {
     @State private var creationReceiver: CareRecipient?
     private let minute = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
-    init(initialRecipientID: String? = nil) {
+    @State private var launchNewTask = false
+
+    init(initialRecipientID: String? = nil, launch: PlannerLink? = nil) {
+        _weekMode = State(initialValue: launch == .week || launch == .today)
+        _focusedDay = State(initialValue: launch == .today ? Calendar.current.startOfDay(for: Date()) : nil)
+        _launchNewTask = State(initialValue: launch == .newTask)
         _selectedRecipient = State(initialValue: initialRecipientID ?? "all")
     }
 
@@ -164,7 +169,14 @@ struct CirclesView: View {
             if shouldPrompt { beginNewTask(); appState.consumeNewTaskPrompt() }
         }
         .onChange(of: appState.pendingTaskId) { _ in syncDeepLink() }
-        .onChange(of: tasks) { _ in syncDeepLink() }
+        .onReceive(NotificationCenter.default.publisher(for: PlannerActions.changed)) { note in
+            if note.object as? String == appState.activeCircle?.id { Task { await loadTasks() } }
+        }
+        .onChange(of: tasks) { rows in
+            syncDeepLink()
+            guard let user = appState.currentUser, let circle = appState.activeCircle, error == nil else { return }
+            Task { await PlannerActions.refresh(user.id, circle.id, appState.userRole, tasks: rows) }
+        }
         .onReceive(minute) { tick in updateClock(tick) }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
             updateClock(Date())
@@ -713,6 +725,10 @@ struct CirclesView: View {
             self.error = "Couldn’t refresh the task board."
         }
         loading = false
+        if launchNewTask, error == nil, appState.userRole != .recipient {
+            launchNewTask = false
+            beginNewTask()
+        }
         syncDeepLink()
     }
 

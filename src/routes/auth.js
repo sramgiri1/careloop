@@ -277,7 +277,7 @@ export default async function authRoutes(app) {
   app.post("/auth/logout", async (req, reply) => {
     await db.user.update({
       where: { id: req.userId },
-      data: { authVersion: { increment: 1 } },
+      data: { pushToken: null, notificationPreview: "private", authVersion: { increment: 1 } },
     });
     return reply.send({ loggedOut: true });
   });

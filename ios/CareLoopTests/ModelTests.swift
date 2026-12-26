@@ -1188,3 +1188,32 @@ final class PlannerRowPresentationTests: XCTestCase {
         XCTAssertEqual(TaskStatus.inProgress.rowDescription(completedBy: nil), "In Progress")
     }
 }
+
+final class PlannerEntryPointTests: XCTestCase {
+    func testShortcutsAreRoleScopedAndCannotMutateFromURLs() throws {
+        for host in ["week", "call", "new-task", "appointment"] {
+            let link = try XCTUnwrap(PlannerLink(url: URL(string: "careloop://" + host)!))
+            XCTAssertTrue(link.allowed(for: .admin))
+            XCTAssertFalse(link.allowed(for: .recipient))
+        }
+        XCTAssertTrue(PlannerLink.today.allowed(for: .recipient))
+        XCTAssertEqual(PlannerLink(url: URL(string: "careloop://task/c1/t1")!), .task(circle: "c1", id: "t1"))
+        for url in ["careloop://done", "careloop://task/c1", "careloop://task/c1/t1?done=true", "https://week"] {
+            XCTAssertNil(PlannerLink(url: URL(string: url)!))
+        }
+        XCTAssertFalse(PlannerActions.validID("../tasks"))
+    }
+
+    func testWidgetDefaultOmitsDetailsAndExpires() throws {
+        let now = Date()
+        let row = PlannerSnapshot.Item(id: "task", title: "Sensitive title", receiver: "Private name",
+            due: now, mine: true, canComplete: true, canSnooze: true, receiverID: "patient")
+        let snapshot = PlannerSnapshot(userID: "person", circleID: "family", items: [row], updatedAt: now)
+        let json = String(decoding: try JSONEncoder().encode(snapshot), as: UTF8.self)
+        XCTAssertFalse(json.contains("Sensitive title"))
+        XCTAssertFalse(json.contains("Private name"))
+        XCTAssertFalse(snapshot.items[0].canComplete)
+        XCTAssertTrue(snapshot.isCurrent(at: now))
+        XCTAssertFalse(snapshot.isCurrent(at: now.addingTimeInterval(3600)))
+    }
+}

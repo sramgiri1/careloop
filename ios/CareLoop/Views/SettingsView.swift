@@ -11,6 +11,8 @@ struct SettingsView: View {
     @State private var showCircleSettings = false
     @State private var dangerLoading = false
     @State private var error: String?
+    @State private var preview = "private"
+    @State private var widgetDetails = false
     @State private var notifAssignments = true
     @State private var notifEscalations = true
     @State private var notifDigest = true
@@ -126,6 +128,26 @@ struct SettingsView: View {
                 // MARK: Notifications
                 if let user = appState.currentUser {
                     Section("Notifications") {
+                        Picker("Push previews", selection: $preview) {
+                            Text("Private").tag("private")
+                            Text("Update type only").tag("balanced")
+                            Text("Task details and actions").tag("detailed")
+                        }
+                        .onChange(of: preview) { _ in
+                            guard prefsLoaded else { return }
+                            saveNotifPrefs(userId: user.id)
+                        }
+                        Text("Detailed alerts may show names and task titles on the Lock Screen. Your iPhone preview settings also apply.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        Toggle("Show task details on widgets", isOn: $widgetDetails)
+                            .onChange(of: widgetDetails) { value in
+                                guard prefsLoaded, let circle = activeCircle else { return }
+                                UserDefaults.standard.set(value, forKey: "widgets.details." + user.id)
+                                PlannerActions.clear()
+                                Task { await PlannerActions.refresh(user.id, circle.id, role) }
+                            }
+                        Text("Off shows counts only. Turn on to see task names and use widget actions on this device.")
+                            .font(.footnote).foregroundStyle(.secondary)
                         Toggle("Task assignments", isOn: $notifAssignments)
                             .onChange(of: notifAssignments) { _ in guard prefsLoaded else { return }; saveNotifPrefs(userId: user.id) }
                             .accessibilityIdentifier("settings-notif-assignments")
@@ -160,6 +182,8 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .onAppear {
                 if let user = appState.currentUser {
+                    preview = user.notificationPreview ?? "private"
+                    widgetDetails = UserDefaults.standard.bool(forKey: "widgets.details." + user.id)
                     notifAssignments = user.notifAssignments ?? true
                     notifEscalations = user.notifEscalations ?? true
                     notifDigest      = user.notifDigest      ?? true
@@ -229,16 +253,22 @@ struct SettingsView: View {
                     localUser.notifAssignments = notifAssignments
                     localUser.notifEscalations = notifEscalations
                     localUser.notifDigest = notifDigest
+                    localUser.notificationPreview = preview
                     updated = localUser
                 } else {
                     updated = try await APIClient.shared.updateNotificationPreferences(
                         userId: userId,
                         notifAssignments: notifAssignments,
                         notifEscalations: notifEscalations,
-                        notifDigest: notifDigest
+                        notifDigest: notifDigest, notificationPreview: preview
                     )
                 }
-                if appState.currentUser != nil { appState.currentUser = updated }
+                if appState.currentUser?.id == userId && !Task.isCancelled {
+                    appState.currentUser?.notificationPreview = updated.notificationPreview
+                    appState.currentUser?.notifAssignments = updated.notifAssignments
+                    appState.currentUser?.notifEscalations = updated.notifEscalations
+                    appState.currentUser?.notifDigest = updated.notifDigest
+                }
             } catch {
                 self.error = error.localizedDescription
             }

@@ -245,6 +245,7 @@ private struct AppointmentList: View {
             let appointments = try await api.appointments(circle.id)
             guard request == token, app.activeCircle?.id == circle.id,
                   app.currentUser?.id == userID, phase != .background else { return }
+            Task { await PlannerActions.refresh(userID, circle.id, app.userRole, tasks: visible) }
             recipients = people.filter { $0.isActiveForTasks && (filter == nil || filter == $0.id) }
             let allowed = Set(recipients.map(\.id))
             let order = Dictionary(boardOrder.enumerated().map { ($0.element, $0.offset) },

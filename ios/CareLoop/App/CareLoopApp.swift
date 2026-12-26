@@ -14,7 +14,18 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        PlannerActions.register()
         return true
+    }
+
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        if let shortcut = options.shortcutItem {
+            _ = PlannerLinkInbox.shared.receive(shortcut)
+        }
+        let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
+        configuration.delegateClass = PlannerSceneDelegate.self
+        return configuration
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
@@ -35,6 +46,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
+        guard response.actionIdentifier != UNNotificationDismissActionIdentifier else {
+            completionHandler()
+            return
+        }
+        if response.actionIdentifier != UNNotificationDefaultActionIdentifier {
+            DispatchQueue.main.async { PlannerActions.handle(response, completion: completionHandler) }
+            return
+        }
         if let taskId = response.notification.request.content.userInfo["taskId"] as? String {
             var payload = ["taskId": taskId]
             if let circleId = response.notification.request.content.userInfo["circleId"] as? String {
@@ -72,15 +91,31 @@ struct CareLoopApp: App {
         _appState = StateObject(wrappedValue: AppState())
     }
 
+    private var shortcutRole: MemberRole? {
+        guard let user = appState.currentUser else { return nil }
+        if let circle = appState.activeCircle {
+            return circle.members?.first(where: { $0.userId == user.id })?.role
+        }
+        return user.memberships?.first(where: { $0.circleId == appState.rememberedCircleId })?.role
+    }
+
     var body: some Scene {
         WindowGroup {
-            if appState.currentUser == nil {
-                OnboardingView()
-                    .environmentObject(appState)
-            } else {
-                ContentView()
-                    .environmentObject(appState)
+            Group {
+                if appState.currentUser == nil {
+                    OnboardingView()
+                } else {
+                    ContentView()
+                }
             }
+            .environmentObject(appState)
+            .onOpenURL { url in
+                guard appState.currentUser != nil || APIClient.shared.hasAccessToken,
+                      let link = PlannerLink(url: url) else { return }
+                PlannerLinkInbox.shared.pending = .init(link: link)
+            }
+            .onAppear { PlannerLinkInbox.install(for: shortcutRole) }
+            .onChange(of: shortcutRole) { role in PlannerLinkInbox.install(for: role) }
         }
         .onChange(of: scenePhase) { phase in
             guard phase == .active,
@@ -89,5 +124,48 @@ struct CareLoopApp: App {
             else { return }
             Task { try? await APIClient.shared.logSession(userId: user.id, circleId: circle.id) }
         }
+    }
+}
+
+@MainActor
+final class PlannerSceneDelegate: NSObject, UIWindowSceneDelegate {
+    func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
+                     completionHandler: @escaping (Bool) -> Void) {
+        completionHandler(PlannerLinkInbox.shared.receive(shortcutItem))
+    }
+}
+
+@MainActor
+final class PlannerLinkInbox: ObservableObject {
+    struct Request: Identifiable {
+        let id = UUID()
+        let link: PlannerLink
+    }
+
+    static let shared = PlannerLinkInbox()
+    @Published var pending: Request?
+
+    func receive(_ item: UIApplicationShortcutItem) -> Bool {
+        guard let url = URL(string: item.type), let link = PlannerLink(url: url) else { return false }
+        pending = Request(link: link)
+        return true
+    }
+
+    static func install(for role: MemberRole?) {
+        guard let role else { UIApplication.shared.shortcutItems = []; return }
+        func item(_ host: String, _ title: String, _ icon: String) -> UIApplicationShortcutItem {
+            UIApplicationShortcutItem(type: "careloop://" + host, localizedTitle: title,
+                                      localizedSubtitle: nil, icon: .init(systemImageName: icon), userInfo: nil)
+        }
+        if role == .recipient {
+            UIApplication.shared.shortcutItems = [item("today", "My Tasks", "checklist")]
+            return
+        }
+        UIApplication.shared.shortcutItems = [
+            item("new-task", "New Task", "plus.circle"),
+            item("today", "Today’s Plan", "calendar"),
+            item("appointment", "Appointments", "calendar.badge.clock"),
+            item("call", "Prepare for Call", "phone")
+        ]
     }
 }

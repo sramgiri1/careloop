@@ -60,6 +60,11 @@
 		E386E4972F40C58E405240AB /* CircleListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB0614C244F2B7588F1E1632 /* CircleListView.swift */; };
 		AA11BB22CC33DD44EE55FF66 /* ActivityFeedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA22BB33CC44DD55EE66FF77 /* ActivityFeedView.swift */; };
 		BB22CC33DD44EE55FF66AA11 /* TaskCommentsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB33CC44DD55EE66FF77AA22 /* TaskCommentsView.swift */; };
+		0D6D1D9E5F032C35D3DBC776 /* PlannerSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB75E1441DF002346879F90C /* PlannerSnapshot.swift */; };
+		AF44C66AFE5010878BA2FB3F /* PlannerSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB75E1441DF002346879F90C /* PlannerSnapshot.swift */; };
+		9D9396D67B84AC0F32AB13CE /* PlannerActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97BF9CCB26A36791BFCA4392 /* PlannerActions.swift */; };
+		FBE55D120F77824B6BECAB62 /* PlannerWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = F798D0B9A7207ADF815F3CF6 /* PlannerWidgets.swift */; };
+		534D491A788948488D798F17 /* PlannerWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = D4B39C718D65946086FD856E /* PlannerWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -77,7 +82,28 @@
 			remoteGlobalIDString = 2E33951834C1EC590082CB4F;
 			remoteInfo = CareLoop;
 		};
+		F828A9CA2496664D96C90DC0 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A2860524DE6EB3C2A3C788AD /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0D5C0DC05C2B93176133934C;
+			remoteInfo = PlannerWidgets;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		D8C6A6FB4F067F03AF07E693 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				534D491A788948488D798F17 /* PlannerWidgets.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		00522140DAA3DA6212EAEB5F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -137,6 +163,13 @@
 		F8A9B0C1D2E3F4A5B6C7D8E9 /* RecipientBoardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecipientBoardView.swift; sourceTree = "<group>"; };
 		AA22BB33CC44DD55EE66FF77 /* ActivityFeedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityFeedView.swift; sourceTree = "<group>"; };
 		BB33CC44DD55EE66FF77AA22 /* TaskCommentsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskCommentsView.swift; sourceTree = "<group>"; };
+		FB75E1441DF002346879F90C /* PlannerSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerSnapshot.swift; sourceTree = "<group>"; };
+		97BF9CCB26A36791BFCA4392 /* PlannerActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerActions.swift; sourceTree = "<group>"; };
+		F798D0B9A7207ADF815F3CF6 /* PlannerWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerWidgets.swift; sourceTree = "<group>"; };
+		8558320777721B7C6DDA0961 /* CareLoop.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = CareLoop.entitlements; sourceTree = "<group>"; };
+		98D64D1C0E2734FB05882E30 /* PlannerWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PlannerWidgets.entitlements; sourceTree = "<group>"; };
+		6BA553B19CBBD7F24C5BD662 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		D4B39C718D65946086FD856E /* PlannerWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PlannerWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -152,6 +185,7 @@
 		3C79A0E307336B26B7F1BDA1 /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				D4B39C718D65946086FD856E /* PlannerWidgets.appex */,
 				B591F88B07062BE57B910FD9 /* CareLoop.app */,
 				E2BFC0D77ED18D396F926828 /* CareLoopTests.xctest */,
 				A9E1C0031B8D4C8E9F010003 /* CareLoopUITests.xctest */,
@@ -251,6 +285,7 @@
 		B124A7933870593E05941AF3 /* App */ = {
 			isa = PBXGroup;
 			children = (
+				97BF9CCB26A36791BFCA4392 /* PlannerActions.swift */,
 				302875AD4CB725545B0E4765 /* AppState.swift */,
 				1EB81C72F8FF200E683C051B /* CareLoopApp.swift */,
 				43F1A5B6C7D8E9F001122335 /* DemoLaunchSession.swift */,
@@ -311,6 +346,7 @@
 		F25D5AE2BCE6A074BE66B1F5 /* CareLoop */ = {
 			isa = PBXGroup;
 			children = (
+				8558320777721B7C6DDA0961 /* CareLoop.entitlements */,
 				B124A7933870593E05941AF3 /* App */,
 				E4CE976DDC5943A5DD42F419 /* Models */,
 				B5F6971089DB21FAEFE34175 /* Network */,
@@ -325,6 +361,8 @@
 			isa = PBXGroup;
 			children = (
 				F25D5AE2BCE6A074BE66B1F5 /* CareLoop */,
+				E25598A71462A81804164AF5 /* Shared */,
+				7FA87272376CE106DED41539 /* PlannerWidgets */,
 				7EA569585E0F5D22ABA7D6E5 /* CareLoopTests */,
 				A9E1C0041B8D4C8E9F010004 /* CareLoopUITests */,
 				3C79A0E307336B26B7F1BDA1 /* Products */,
@@ -339,6 +377,24 @@
 			path = Members;
 			sourceTree = "<group>";
 		};
+		E25598A71462A81804164AF5 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				FB75E1441DF002346879F90C /* PlannerSnapshot.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		7FA87272376CE106DED41539 /* PlannerWidgets */ = {
+			isa = PBXGroup;
+			children = (
+				F798D0B9A7207ADF815F3CF6 /* PlannerWidgets.swift */,
+				98D64D1C0E2734FB05882E30 /* PlannerWidgets.entitlements */,
+				6BA553B19CBBD7F24C5BD662 /* Info.plist */,
+			);
+			path = PlannerWidgets;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -348,10 +404,12 @@
 			buildPhases = (
 				78EEFB3082A39E02A4535818 /* Sources */,
 				284A59860B948E7BEFA9BEAF /* Resources */,
+				D8C6A6FB4F067F03AF07E693 /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				8B0CD57A0319B60344BF7CC7 /* PBXTargetDependency */,
 			);
 			name = CareLoop;
 			packageProductDependencies = (
@@ -396,6 +454,19 @@
 			productReference = E2BFC0D77ED18D396F926828 /* CareLoopTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		0D5C0DC05C2B93176133934C /* PlannerWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 45E1EE62AD8699B8B95F8262 /* Build configuration list for PBXNativeTarget "PlannerWidgets" */;
+			buildPhases = (
+				39C65B713C15A2A40338AF64 /* Sources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = PlannerWidgets;
+			productName = PlannerWidgets;
+			productReference = D4B39C718D65946086FD856E /* PlannerWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -432,6 +503,7 @@
 			projectRoot = "";
 			targets = (
 				2E33951834C1EC590082CB4F /* CareLoop */,
+				0D5C0DC05C2B93176133934C /* PlannerWidgets */,
 				A9E1C0051B8D4C8E9F010005 /* CareLoopUITests */,
 				BCC6E0E55C2A00353EE40851 /* CareLoopTests */,
 			);
@@ -475,6 +547,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				0D6D1D9E5F032C35D3DBC776 /* PlannerSnapshot.swift in Sources */,
+				9D9396D67B84AC0F32AB13CE /* PlannerActions.swift in Sources */,
 				AA11BB22CC33DD44EE55FF66 /* ActivityFeedView.swift in Sources */,
 				37ED7B09263FFD7D6B8312F0 /* APIClient.swift in Sources */,
 				D68F7089BA8A67E080E82198 /* AdminInsightsView.swift in Sources */,
@@ -523,6 +597,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		39C65B713C15A2A40338AF64 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AF44C66AFE5010878BA2FB3F /* PlannerSnapshot.swift in Sources */,
+				FBE55D120F77824B6BECAB62 /* PlannerWidgets.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -535,6 +618,11 @@
 			isa = PBXTargetDependency;
 			target = 2E33951834C1EC590082CB4F /* CareLoop */;
 			targetProxy = A9E1C0081B8D4C8E9F010008 /* PBXContainerItemProxy */;
+		};
+		8B0CD57A0319B60344BF7CC7 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0D5C0DC05C2B93176133934C /* PlannerWidgets */;
+			targetProxy = F828A9CA2496664D96C90DC0 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -611,6 +699,8 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CARELOOP_API_BASE_URL = "https://api.careloop.example";
+				CARELOOP_APS_ENVIRONMENT = production;
+				CODE_SIGN_ENTITLEMENTS = CareLoop/CareLoop.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				INFOPLIST_FILE = CareLoop/Resources/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -677,6 +767,8 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CARELOOP_API_BASE_URL = "http://127.0.0.1:3000";
+				CARELOOP_APS_ENVIRONMENT = development;
+				CODE_SIGN_ENTITLEMENTS = CareLoop/CareLoop.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				INFOPLIST_FILE = CareLoop/Resources/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -767,6 +859,42 @@
 			};
 			name = Release;
 		};
+		CC8C6C74D262601B19A37167 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = PlannerWidgets/PlannerWidgets.entitlements;
+				INFOPLIST_FILE = PlannerWidgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				PRODUCT_BUNDLE_IDENTIFIER = com.careloop.ios.PlannerWidgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) WIDGET_EXTENSION";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		F0F6DCE792D25688911EAA0B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = PlannerWidgets/PlannerWidgets.entitlements;
+				INFOPLIST_FILE = PlannerWidgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				PRODUCT_BUNDLE_IDENTIFIER = com.careloop.ios.PlannerWidgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) WIDGET_EXTENSION";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -805,6 +933,15 @@
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
+		};
+		45E1EE62AD8699B8B95F8262 /* Build configuration list for PBXNativeTarget "PlannerWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CC8C6C74D262601B19A37167 /* Debug */,
+				F0F6DCE792D25688911EAA0B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
 	};

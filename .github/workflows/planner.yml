@@ -59,7 +59,7 @@ jobs:
           npx prisma generate
           git show 4348de27f86e80dabdcac1cfaa70240d0f1e9358:prisma/schema.prisma > baseline.prisma
           npx prisma db push --schema baseline.prisma --skip-generate
-          for migration in prisma/migrations/20261220*planner*/migration.sql; do
+          for migration in prisma/migrations/202612*planner*/migration.sql; do
             npx prisma db execute --file "$migration" --schema prisma/schema.prisma
           done
           npx prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --exit-code

@@ -122,6 +122,13 @@ private struct CircleHomeContent: View {
             .onChange(of: phase) { value in
                 if value == .active && !isCompletingNextTask { Task { await loadTasks() } }
             }
+            .onReceive(NotificationCenter.default.publisher(for: PlannerActions.changed)) { note in
+                if note.object as? String == activeCircle?.id { Task { await loadTasks() } }
+            }
+            .onChange(of: tasks) { rows in
+                guard let user = appState.currentUser, let circle = activeCircle, error == nil else { return }
+                Task { await PlannerActions.refresh(user.id, circle.id, role, tasks: rows) }
+            }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
                 if !isCompletingNextTask { Task { await loadTasks() } }
             }
@@ -899,11 +906,15 @@ private struct CircleHomeContent: View {
         do {
             let fetched = try await APIClient.shared.fetchTasks(circleId: circleId)
             guard requestID == id, circleId == activeCircle?.id else { return }
+            if tasks == fetched, let user = appState.currentUser {
+                Task { await PlannerActions.refresh(user.id, circleId, role, tasks: fetched) }
+            }
             tasks = fetched
         } catch {
             guard requestID == id, circleId == activeCircle?.id else { return }
             tasks = []
             self.error = error.localizedDescription
+            PlannerActions.clear()
         }
         loading = false
     }

@@ -71,7 +71,9 @@ export default async function users(app) {
     if (!assertSelf(req, req.params.id, reply)) return;
     const { pushToken } = req.body ?? {};
     if (!pushToken) return reply.code(400).send({ error: "pushToken required" });
-    const user = await db.user.update({ where: { id: req.params.id }, data: { pushToken } });
+    const current = await db.user.findUnique({ where: { id: req.params.id } });
+    const data = current?.pushToken === pushToken ? { pushToken } : { pushToken, notificationPreview: "private" };
+    const user = await db.user.update({ where: { id: req.params.id }, data });
     return sanitizeUser(user);
   });
 
@@ -80,6 +82,12 @@ export default async function users(app) {
     if (!assertSelf(req, req.params.id, reply)) return;
     const { notifAssignments, notifEscalations, notifDigest } = req.body ?? {};
     const data = {};
+    if (req.body?.notificationPreview !== undefined) {
+      const mode = req.body.notificationPreview;
+      if (!["private", "balanced", "detailed"].includes(mode))
+        return reply.code(400).send({ error: "Unsupported notification preview" });
+      data.notificationPreview = mode;
+    }
     if (typeof notifAssignments === "boolean") data.notifAssignments = notifAssignments;
     if (typeof notifEscalations === "boolean") data.notifEscalations = notifEscalations;
     if (typeof notifDigest === "boolean") data.notifDigest = notifDigest;
