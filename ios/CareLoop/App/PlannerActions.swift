@@ -33,7 +33,7 @@ enum PlannerActions {
                       let circle = info["circleId"] as? String, let issued = info["issuedAt"] as? NSNumber,
                       (0...3600).contains(Date().timeIntervalSince1970 - issued.doubleValue / 1000)
                 else { throw CocoaError(.userCancelled) }
-                try await perform(response.actionIdentifier, circleID: circle, taskID: task, userID: user)
+                try await perform(response.actionIdentifier, circleID: circle, taskID: task, userID: user, fromPush: true)
             } catch {
                 let notice = UNMutableNotificationContent()
                 notice.title = "CareLoop"
@@ -43,7 +43,7 @@ enum PlannerActions {
         }
     }
 
-    static func perform(_ action: String, circleID: String, taskID: String, userID: String) async throws {
+    static func perform(_ action: String, circleID: String, taskID: String, userID: String, fromPush: Bool = false) async throws {
         let api = APIClient.shared
         guard ["done", "snooze15", "snooze60"].contains(action),
               validID(circleID), validID(taskID), current(userID), pending.insert(taskID).inserted
@@ -57,6 +57,11 @@ enum PlannerActions {
         guard current(userID), let task = PlannerOrder.open(tasks).first(where: {
             $0.id == taskID && $0.circleId == circleID
         }) else { throw CocoaError(.userCancelled) }
+        if fromPush {
+            guard user.notificationPreview == "detailed", task.assigneeId == userID else {
+                throw CocoaError(.userCancelled)
+            }
+        }
         if action == "done" {
             guard task.capabilities?.canMarkDone == true else { throw CocoaError(.userCancelled) }
             _ = try await api.updateTaskStatus(circleId: circleID, taskId: taskID, status: .done)

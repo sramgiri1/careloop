@@ -38,6 +38,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
+        if let id = notification.request.content.userInfo["userId"] as? String,
+           id != UserDefaults.standard.string(forKey: "careloop.userId") {
+            completionHandler([])
+            return
+        }
         completionHandler([.banner, .sound])
     }
 
@@ -54,15 +59,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             DispatchQueue.main.async { PlannerActions.handle(response, completion: completionHandler) }
             return
         }
-        if let taskId = response.notification.request.content.userInfo["taskId"] as? String {
-            var payload = ["taskId": taskId]
-            if let circleId = response.notification.request.content.userInfo["circleId"] as? String {
-                payload["circleId"] = circleId
+        let info = response.notification.request.content.userInfo
+        if let task = info["taskId"] as? String, PlannerActions.validID(task),
+           let circle = info["circleId"] as? String, PlannerActions.validID(circle),
+           let user = info["userId"] as? String, user == UserDefaults.standard.string(forKey: "careloop.userId") {
+            DispatchQueue.main.async {
+                PlannerLinkInbox.shared.pending = .init(link: .task(circle: circle, id: task))
+                completionHandler()
             }
-            if let recipientId = response.notification.request.content.userInfo["recipientId"] as? String {
-                payload["recipientId"] = recipientId
-            }
-            NotificationCenter.default.post(name: .careLoopPushTaskOpened, object: payload)
+            return
         }
         completionHandler()
     }
@@ -115,6 +120,9 @@ struct CareLoopApp: App {
                 PlannerLinkInbox.shared.pending = .init(link: link)
             }
             .onAppear { PlannerLinkInbox.install(for: shortcutRole) }
+            .onChange(of: appState.currentUser?.id) { id in
+                if id != nil { PlannerActions.register() }
+            }
             .onChange(of: shortcutRole) { role in PlannerLinkInbox.install(for: role) }
         }
         .onChange(of: scenePhase) { phase in

@@ -237,6 +237,8 @@ private struct PlannerCard: View {
 }
 
 private struct TaskPanel: Widget {
+    init(panel: Panel) { self.panel = panel }
+    init() { self.init(panel: .next) }
     let panel: Panel
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "careloop." + panel.rawValue, intent: PlannerFilter.self,

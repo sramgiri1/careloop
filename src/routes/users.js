@@ -70,10 +70,18 @@ export default async function users(app) {
   app.patch("/users/:id/push-token", async (req, reply) => {
     if (!assertSelf(req, req.params.id, reply)) return;
     const { pushToken } = req.body ?? {};
-    if (!pushToken) return reply.code(400).send({ error: "pushToken required" });
-    const current = await db.user.findUnique({ where: { id: req.params.id } });
-    const data = current?.pushToken === pushToken ? { pushToken } : { pushToken, notificationPreview: "private" };
-    const user = await db.user.update({ where: { id: req.params.id }, data });
+    if (typeof pushToken !== "string" || !pushToken.trim() || pushToken.length > 512)
+      return reply.code(400).send({ error: "pushToken required" });
+    const user = await db.$transaction(async tx => {
+      // A shared phone must stop receiving the previous account's notifications.
+      await tx.user.updateMany({
+        where: { pushToken, id: { not: req.params.id } },
+        data: { pushToken: null, notificationPreview: "private" },
+      });
+      const current = await tx.user.findUnique({ where: { id: req.params.id } });
+      const data = current?.pushToken === pushToken ? { pushToken } : { pushToken, notificationPreview: "private" };
+      return tx.user.update({ where: { id: req.params.id }, data });
+    });
     return sanitizeUser(user);
   });
 

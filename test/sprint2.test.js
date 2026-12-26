@@ -176,6 +176,11 @@ function buildDb(seed = {}) {
         s.users.push(u);
         return u;
       },
+      updateMany: async ({ where, data }) => {
+        const matches = s.users.filter(u => u.pushToken === where.pushToken && u.id !== where.id.not);
+        matches.forEach(u => Object.assign(u, data));
+        return { count: matches.length };
+      },
       update: async ({ where, data: d }) => {
         const u = s.users.find((x) => x.id === where.id);
         if (!u) throw Object.assign(new Error("NotFound"), { code: "P2025" });
@@ -3444,6 +3449,17 @@ describe("PATCH /users/:id/push-token", () => {
     });
     const user = db._s.users.find((u) => u.id === "u1");
     assert.equal(user.pushToken, "stored-token");
+  });
+
+  test("a device change clears the old account and resets detailed previews", async () => {
+    db._s.users.push({ id: "past", name: "Previous", pushToken: "shared", notificationPreview: "detailed" });
+    const result = await app.inject({ method: "PATCH", url: "/users/u1/push-token",
+      headers: HDR, payload: { pushToken: "shared" } });
+    assert.equal(result.statusCode, 200);
+    assert.equal(result.json().notificationPreview, "private");
+    const prior = db._s.users.find(u => u.id === "past");
+    assert.equal(prior.pushToken, null);
+    assert.equal(prior.notificationPreview, "private");
   });
 
   test("returns 400 when pushToken is absent from body", async () => {
