@@ -106,6 +106,10 @@ struct PlannerTaskAction: LiveActivityIntent {
         revision = snapshot.updatedAt.timeIntervalSince1970
     }
 
+    #if WIDGET_EXTENSION
+    private func unavailableInExtension() throws { throw CocoaError(.userCancelled) }
+    #endif
+
     @MainActor
     func perform() async throws -> some IntentResult {
         guard let current = PlannerSnapshot.load(), current.detailed,
@@ -119,10 +123,10 @@ struct PlannerTaskAction: LiveActivityIntent {
         }
         // LiveActivityIntent runs in the containing app. The extension has no keychain access.
         #if WIDGET_EXTENSION
-        throw CocoaError(.userCancelled)
+        try unavailableInExtension()
         #else
         try await PlannerActions.perform(action, circleID: circleID, taskID: taskID, userID: userID)
-        return .result()
         #endif
+        return .result()
     }
 }
