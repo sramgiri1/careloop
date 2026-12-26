@@ -122,7 +122,7 @@ struct PlannerTaskAction: LiveActivityIntent {
         throw CocoaError(.userCancelled)
         #else
         try await PlannerActions.perform(action, circleID: circleID, taskID: taskID, userID: userID)
-        #endif
         return .result()
+        #endif
     }
 }

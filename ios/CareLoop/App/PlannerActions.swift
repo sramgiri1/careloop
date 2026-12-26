@@ -75,7 +75,7 @@ enum PlannerActions {
     }
 
     private static func snoozable(_ task: CareTask, _ user: String, _ role: MemberRole) -> Bool {
-        TaskWorkflowPolicy.detailPresentation(task, currentUserId: user, role: role, selectedRecipient: nil)
+        TaskWorkflowPolicy.detailPresentation(for: task, currentUserId: user, role: role, selectedRecipient: nil)
             .permissions.canSnoozeReminder
     }
 
