@@ -139,14 +139,14 @@ struct SettingsView: View {
                         }
                         Text("Detailed alerts may show names and task titles on the Lock Screen. Your iPhone preview settings also apply.")
                             .font(.footnote).foregroundStyle(.secondary)
-                        Toggle("Show task details on widgets", isOn: $widgetDetails)
+                        Toggle("Show planner details on widgets", isOn: $widgetDetails)
                             .onChange(of: widgetDetails) { value in
                                 guard prefsLoaded, let circle = activeCircle else { return }
                                 UserDefaults.standard.set(value, forKey: "widgets.details." + user.id)
                                 PlannerActions.clear()
                                 Task { await PlannerActions.refresh(user.id, circle.id, role) }
                             }
-                        Text("Off shows counts only. Turn on to see task names and use widget actions on this device.")
+                        Text("Widgets show activity summaries by default. Turn on to show task and visit titles, people and task actions on this device.")
                             .font(.footnote).foregroundStyle(.secondary)
                         Toggle("Task assignments", isOn: $notifAssignments)
                             .onChange(of: notifAssignments) { _ in guard prefsLoaded else { return }; saveNotifPrefs(userId: user.id) }

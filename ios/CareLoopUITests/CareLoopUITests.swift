@@ -173,7 +173,27 @@ final class CareLoopUITests: XCTestCase {
     }
 
     @MainActor
+    private func openTab(_ name: String, in app: XCUIApplication) {
+        let tab = app.tabBars.buttons[name]
+        XCTAssertTrue(tab.waitForExistence(timeout: 5), "Missing tab " + name)
+        if !tab.isSelected { tab.tap() }
+    }
+
+    @MainActor
     private func tapQuickAction(_ identifier: String, in app: XCUIApplication) {
+        switch identifier {
+        case "quick-action-task-board", "quick-action-my-task-board":
+            openTab("Plan", in: app)
+            return
+        case "quick-action-care-receivers", "quick-action-people-access", "quick-action-care-circle":
+            openTab("People", in: app)
+        case "quick-action-insights", "quick-action-activity", "quick-action-settings", "quick-action-upgrade-premium":
+            openTab("More", in: app)
+        default:
+            if identifier.hasPrefix("receiver-summary-") || identifier.hasPrefix("prepare-call-") {
+                openTab("People", in: app)
+            }
+        }
         let button = app.buttons[identifier]
 
         for _ in 0..<5 {
@@ -622,6 +642,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 15))
+        openTab("People", in: app)
         _ = waitForStaticText(containing: "Lakshmi", in: app, timeout: 8)
         _ = waitForStaticText(containing: "Suresh", in: app, timeout: 5)
 
@@ -640,8 +661,9 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["caregiver-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 15))
+        openTab("People", in: app)
         _ = waitForStaticText(containing: "Maya", in: app, timeout: 8)
-        _ = waitForStaticText(containing: "My Task Board", in: app, timeout: 5)
+        XCTAssertTrue(app.tabBars.buttons["Plan"].exists)
 
         tapQuickAction("quick-action-my-task-board", in: app)
         _ = waitForStaticText(containing: "Sanitize bottles", in: app, timeout: 10)
@@ -679,6 +701,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["caregiver-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 15))
+        openTab("People", in: app)
         _ = waitForStaticText(containing: "Robert", in: app, timeout: 8)
         tapQuickAction("quick-action-my-task-board", in: app)
         _ = waitForStaticText(containing: "Replace front door sensor battery", in: app, timeout: 10)
@@ -739,13 +762,16 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Care Receivers"].exists)
+        XCTAssertTrue(app.buttons["today-add-menu"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["open-task-board-button"].exists)
+        XCTAssertTrue(app.buttons["today-help-requests"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["Plan"].exists)
+        capturePlanner("organizer")
+        openTab("People", in: app)
+        XCTAssertTrue(app.staticTexts["Care Receivers"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Maya"].exists)
         XCTAssertTrue(app.images["receiver-plan-badge-r1"].exists)
         XCTAssertTrue(app.images["receiver-plan-badge-r2"].exists)
-        XCTAssertTrue(app.staticTexts["Task Board"].exists)
-        capturePlanner("organizer")
-        dashboard.swipeUp()
         XCTAssertTrue(app.staticTexts["People & Access"].waitForExistence(timeout: 3))
     }
 
@@ -755,7 +781,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
+        openTab("People", in: app)
         XCTAssertTrue(app.buttons["quick-action-people-access"].waitForExistence(timeout: 3))
         app.buttons["quick-action-people-access"].tap()
 
@@ -772,7 +798,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
+        openTab("People", in: app)
         XCTAssertTrue(app.buttons["quick-action-people-access"].waitForExistence(timeout: 3))
         app.buttons["quick-action-people-access"].tap()
 
@@ -792,7 +818,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
+        openTab("People", in: app)
         XCTAssertTrue(app.buttons["quick-action-people-access"].waitForExistence(timeout: 3))
         app.buttons["quick-action-people-access"].tap()
 
@@ -874,7 +900,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
+        openTab("People", in: app)
         XCTAssertTrue(app.buttons["quick-action-care-receivers"].waitForExistence(timeout: 3))
         app.buttons["quick-action-care-receivers"].tap()
 
@@ -896,7 +922,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
+        openTab("People", in: app)
         XCTAssertTrue(app.buttons["quick-action-care-receivers"].waitForExistence(timeout: 3))
         app.buttons["quick-action-care-receivers"].tap()
 
@@ -915,7 +941,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
+        openTab("People", in: app)
         XCTAssertTrue(app.buttons["quick-action-care-receivers"].waitForExistence(timeout: 3))
         app.buttons["quick-action-care-receivers"].tap()
 
@@ -967,7 +993,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
+        openTab("People", in: app)
         XCTAssertTrue(app.buttons["quick-action-care-receivers"].waitForExistence(timeout: 3))
         app.buttons["quick-action-care-receivers"].tap()
 
@@ -997,7 +1023,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
+        openTab("People", in: app)
         XCTAssertTrue(app.buttons["quick-action-care-receivers"].waitForExistence(timeout: 3))
         app.buttons["quick-action-care-receivers"].tap()
 
@@ -1051,7 +1077,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
+        openTab("More", in: app)
         XCTAssertTrue(app.buttons["quick-action-upgrade-premium"].waitForExistence(timeout: 3))
         app.buttons["quick-action-upgrade-premium"].tap()
 
@@ -1072,7 +1098,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
+        openTab("People", in: app)
         XCTAssertTrue(app.buttons["quick-action-care-receivers"].waitForExistence(timeout: 3))
         app.buttons["quick-action-care-receivers"].tap()
 
@@ -1111,12 +1137,17 @@ final class CareLoopUITests: XCTestCase {
         let app = launchApp(arguments: ["-careloop-ui-scenario", "caregiver-home"])
 
         XCTAssertTrue(app.scrollViews["caregiver-dashboard"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Maya"].exists)
+        XCTAssertTrue(app.tabBars.buttons["Plan"].exists)
+        XCTAssertTrue(app.buttons["today-help-requests"].waitForExistence(timeout: 5))
+        capturePlanner("caregiver")
+        openTab("People", in: app)
+        XCTAssertTrue(app.staticTexts["Maya"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["David"].exists)
         XCTAssertTrue(app.images["receiver-plan-badge-r1"].exists)
+        XCTAssertFalse(app.buttons["quick-action-people-access"].exists)
+        openTab("More", in: app)
+        XCTAssertTrue(app.buttons["quick-action-settings"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["quick-action-upgrade-premium"].exists)
-        XCTAssertTrue(app.staticTexts["My Task Board"].exists)
-        capturePlanner("caregiver")
     }
 
     @MainActor
@@ -1137,8 +1168,7 @@ final class CareLoopUITests: XCTestCase {
         let app = launchApp(arguments: ["-careloop-ui-scenario", "caregiver-home"])
 
         XCTAssertTrue(app.scrollViews["caregiver-dashboard"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["quick-action-my-task-board"].waitForExistence(timeout: 3))
-        app.buttons["quick-action-my-task-board"].tap()
+        openTab("Plan", in: app)
 
         XCTAssertTrue(app.scrollViews["task-board-screen"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["add-task-button"].waitForExistence(timeout: 3))
@@ -1184,6 +1214,9 @@ final class CareLoopUITests: XCTestCase {
         recurringTaskCard.tap()
 
         XCTAssertTrue(app.scrollViews["task-detail-screen"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["task-detail-title"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.textFields["task-detail-title-field"].exists)
+        app.buttons["task-detail-edit-button"].tap()
         XCTAssertTrue(app.textFields["task-detail-title-field"].waitForExistence(timeout: 3))
         XCTAssertEqual(app.textFields["task-detail-title-field"].value as? String, recurringTaskTitle)
         XCTAssertTrue(app.staticTexts["Repeats"].waitForExistence(timeout: 3))
@@ -1456,10 +1489,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
-        if !app.buttons["quick-action-settings"].exists {
-            dashboard.swipeUp()
-        }
+        openTab("More", in: app)
         XCTAssertTrue(app.buttons["quick-action-settings"].waitForExistence(timeout: 3))
         app.buttons["quick-action-settings"].tap()
 
@@ -1562,6 +1592,7 @@ final class CareLoopUITests: XCTestCase {
 
         XCTAssertTrue(app.scrollViews["care-receiver-home"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.images["receiver-home-plan-badge"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Plan"].exists)
         XCTAssertFalse(app.buttons["quick-action-upgrade-premium"].exists)
         XCTAssertTrue(app.staticTexts["Lunchtime hydration check"].exists)
         XCTAssertTrue(app.buttons["View All My Tasks"].exists)
@@ -1669,7 +1700,9 @@ final class CareLoopUITests: XCTestCase {
         let (session, person) = try await plannerFixture()
         let app = openPlanner(session)
         tapQuickAction("receiver-summary-" + person.id, in: app)
-        tapQuickAction("Appointments", in: app)
+        let visits = app.segmentedControls.buttons["Visits"]
+        XCTAssertTrue(visits.waitForExistence(timeout: 5))
+        visits.tap()
         tapQuickAction("appointment-add", in: app)
         XCTAssertTrue(app.navigationBars[person.name].waitForExistence(timeout: 5))
         let title = "Station pickup"

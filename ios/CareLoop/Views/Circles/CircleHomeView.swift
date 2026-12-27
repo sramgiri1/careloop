@@ -22,19 +22,16 @@ private struct CircleHomeContent: View {
     @State private var isCompletingNextTask = false
     @State private var paywallRecipient: CareRecipient?
 
-    @Environment(\.colorScheme) private var scheme
+    private enum SectionTab: Hashable { case today, plan, people, more }
+    @State private var section: SectionTab = .today
     @Environment(\.dynamicTypeSize) private var typeSize
-    private let bg = Color(uiColor: .systemGroupedBackground)
-    private let card = Color(uiColor: .secondarySystemGroupedBackground)
+    private let bg = CareTheme.background
+    private let card = CareTheme.card
     private let dark = Color.primary
-    private let mid = Color(uiColor: .label).opacity(0.72)
-    private let actionFill = Color(red: 0.00, green: 0.39, blue: 0.36)
-    private var teal: Color {
-        scheme == .dark ? Color(red: 0.42, green: 0.89, blue: 0.80) : actionFill
-    }
-    private var warning: Color {
-        scheme == .dark ? Color(red: 1, green: 0.58, blue: 0.55) : Color(red: 0.69, green: 0.14, blue: 0.13)
-    }
+    private let mid = Color.secondary
+    private let actionFill = CareTheme.fill
+    private let teal = CareTheme.accent
+    private let warning = CareTheme.warning
 
     private var columns: [GridItem] {
         Array(repeating: GridItem(.flexible(), spacing: 12), count: typeSize >= .xxLarge ? 1 : 2)
@@ -75,46 +72,29 @@ private struct CircleHomeContent: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                bg.ignoresSafeArea()
-
-                if let circle = activeCircle {
-                    if isReceiver {
-                        receiverHome(circle: circle)
-                    } else {
-                        dashboardHome(circle: circle)
-                    }
-                } else {
-                    ProgressView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        Group {
+            if isReceiver {
+                homeStack(.today)
+            } else {
+                TabView(selection: $section) {
+                    homeStack(.today)
+                        .tabItem { Label("Today", systemImage: "sun.max") }.tag(SectionTab.today)
+                    CirclesView(returnHome: { section = .today })
+                        .tabItem { Label("Plan", systemImage: "calendar") }.tag(SectionTab.plan)
+                    homeStack(.people)
+                        .tabItem { Label("People", systemImage: "person.2") }.tag(SectionTab.people)
+                    homeStack(.more)
+                        .tabItem { Label("More", systemImage: "ellipsis.circle") }.tag(SectionTab.more)
                 }
             }
-            .navigationTitle(activeCircle?.name ?? "Care Circle")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { appState.clearActiveCircleSelection() } label: {
-                        Image(systemName: "square.grid.2x2")
-                    }
-                    .accessibilityLabel("Choose care circle")
-                    .accessibilityIdentifier("circle-directory-button")
-                }
-            }
-            .navigationDestination(isPresented: $deepLinkToTaskBoard) {
-                if isReceiver {
-                    RecipientBoardView().environmentObject(appState)
-                } else {
-                    CirclesView().environmentObject(appState)
-                }
-            }
+        }
             .sheet(item: $paywallRecipient) { recipient in
                 PaywallView(circleId: activeCircle?.id ?? "", recipient: recipient)
                     .environmentObject(appState)
             }
-            .task {
-                await loadTasks()
+            .task(id: section) {
                 syncPendingTaskNavigation()
+                if section != .plan { await loadTasks() }
             }
             .onChange(of: appState.pendingTaskId) { _ in
                 syncPendingTaskNavigation()
@@ -132,6 +112,68 @@ private struct CircleHomeContent: View {
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
                 if !isCompletingNextTask { Task { await loadTasks() } }
             }
+    }
+
+    private func homeStack(_ tab: SectionTab) -> some View {
+        NavigationStack {
+            ZStack {
+                bg.ignoresSafeArea()
+                if let circle = activeCircle {
+                    if isReceiver {
+                        receiverHome(circle: circle)
+                    } else if tab == .today {
+                        dashboardHome()
+                    } else {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 14) {
+                                if tab == .people {
+                                    peopleActions(circle: circle)
+                                    if loading { ProgressView() }
+                                    else if error != nil { retryTasks }
+                                    else { receiverSection }
+                                } else {
+                                    moreActions
+                                    if !loading && error == nil { statsRow }
+                                }
+                            }
+                            .padding(16)
+                        }
+                    }
+                } else { ProgressView() }
+            }
+            .navigationTitle(activeCircle?.name ?? "Care Circle")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { appState.clearActiveCircleSelection() } label: {
+                        Image(systemName: "square.grid.2x2")
+                    }
+                    .accessibilityLabel("Choose care circle")
+                    .accessibilityIdentifier("circle-directory-button")
+                }
+                if !isReceiver && tab == .today {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            if !activeRecipients.isEmpty {
+                                Button {
+                                    section = .plan
+                                    appState.shouldPromptNewTask = true
+                                } label: { Label("New task", systemImage: "checklist") }
+                            }
+                            Button { PlannerLinkInbox.shared.pending = .init(link: .appointment) } label: {
+                                Label("Appointments", systemImage: "calendar.badge.plus")
+                            }
+                            Button { PlannerLinkInbox.shared.pending = .init(link: .call) } label: {
+                                Label("Prepare for call", systemImage: "phone")
+                            }
+                        } label: { Label("Add", systemImage: "plus") }
+                        .accessibilityIdentifier("today-add-menu")
+                    }
+                }
+            }
+            .navigationDestination(isPresented: $deepLinkToTaskBoard) {
+                RecipientBoardView().environmentObject(appState)
+            }
             .refreshable {
                 if let id = appState.activeCircle?.id, UITestScenario.current == nil {
                     try? await appState.activateCircle(id: id)
@@ -142,17 +184,29 @@ private struct CircleHomeContent: View {
         .careLoopBrandBanner()
     }
 
-    private func dashboardHome(circle: CareCircle) -> some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 22) {
+    private func dashboardHome() -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
                 dashboardHeader
                 previewSection
-                if !loading && error == nil { receiverSection }
-                actionsSection(circle: circle)
-                if !loading && error == nil { statsRow }
-                Spacer(minLength: 32)
+                if !loading && error == nil {
+                    NavigationLink {
+                        HandoffInbox(tasks: tasks, onChange: { Task { await loadTasks() } })
+                    } label: {
+                        HStack {
+                            Label("Help requests", systemImage: "hand.raised")
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.footnote)
+                        }
+                        .font(.body.weight(.semibold))
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 52)
+                        .background(card, in: RoundedRectangle(cornerRadius: 16))
+                    }
+                    .accessibilityIdentifier("today-help-requests")
+                }
             }
-            .padding(18)
+            .padding(16)
         }
         .accessibilityIdentifier(isOrganizer ? "organizer-dashboard" : "caregiver-dashboard")
     }
@@ -354,67 +408,40 @@ private struct CircleHomeContent: View {
             .accessibilityIdentifier(accessibilityIdentifier)
     }
 
-    private func actionsSection(circle: CareCircle) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            sectionHeader("Quick Actions")
-
-            featuredActionLink(
-                title: isOrganizer ? "Task Board" : "My Task Board",
-                subtitle: isOrganizer ? "Add, assign, and track care work across the circle" : "Track the work you own and the care tasks you support",
-                icon: "checklist.checked",
-                badge: overdueCount > 0 ? "\(overdueCount) overdue" : nil,
-                badgeColor: warning,
-                accessibilityIdentifier: isOrganizer ? "quick-action-task-board" : "quick-action-my-task-board"
-            ) {
-                CirclesView().environmentObject(appState)
+    @ViewBuilder
+    private func peopleActions(circle: CareCircle) -> some View {
+        if isOrganizer {
+            secondaryActionLink(title: "Care Receivers", icon: "heart.text.square.fill", tint: teal, subtitle: "Manage profiles and invitations", accessibilityIdentifier: "quick-action-care-receivers") {
+                RecipientManagementView()
             }
+            secondaryActionLink(title: "People & Access", icon: "person.2.fill", tint: teal, subtitle: "Invite helpers and manage access", accessibilityIdentifier: "quick-action-people-access") {
+                MemberListView()
+            }
+        } else {
+            secondaryActionLink(title: "Care Circle", icon: "person.2.fill", tint: teal, subtitle: "See your support team", accessibilityIdentifier: "quick-action-care-circle") {
+                MemberListView()
+            }
+            ShareLink(item: "Join \(circle.name) on CareLoop!\nCare Circle code: \(circle.id)", subject: Text("Join my Care Circle")) {
+                secondaryCard(title: "Share", icon: "square.and.arrow.up", tint: teal, subtitle: "Invite by message or link")
+            }
+        }
+    }
 
-            LazyVGrid(columns: columns, spacing: 14) {
-                if isOrganizer {
-                    secondaryActionLink(title: "Care Receivers", icon: "heart.text.square.fill", tint: teal, subtitle: "Manage active receivers", accessibilityIdentifier: "quick-action-care-receivers") {
-                        RecipientManagementView().environmentObject(appState)
-                    }
-                    secondaryActionLink(title: "People & Access", icon: "person.2.fill", tint: teal, subtitle: "Invite and scope support", accessibilityIdentifier: "quick-action-people-access") {
-                        MemberListView().environmentObject(appState)
-                    }
-                    secondaryActionLink(title: "Activity", icon: "clock.fill", tint: teal, subtitle: "Review care timeline", accessibilityIdentifier: "quick-action-activity") {
-                        ActivityFeedView().environmentObject(appState)
-                    }
-                    if let upgradeRecipient {
-                        secondaryActionButton(
-                            title: "Unlock Premium",
-                            icon: "crown.fill",
-                            tint: teal,
-                            subtitle: "Upgrade \(upgradeRecipient.name)'s workflow",
-                            accessibilityIdentifier: "quick-action-upgrade-premium"
-                        ) {
-                            paywallRecipient = upgradeRecipient
-                        }
-                    }
-                    secondaryActionLink(title: "Insights", icon: "chart.bar.fill", tint: teal, subtitle: "See completion patterns", accessibilityIdentifier: "quick-action-insights") {
-                        AdminInsightsView().environmentObject(appState)
-                    }
-                    secondaryActionLink(title: "Settings", icon: "gearshape.fill", tint: mid, subtitle: "Circle preferences", accessibilityIdentifier: "quick-action-settings") {
-                        SettingsView().environmentObject(appState)
-                    }
-                } else {
-                    secondaryActionLink(title: "Care Circle", icon: "person.2.fill", tint: teal, subtitle: "See your support team", accessibilityIdentifier: "quick-action-care-circle") {
-                        MemberListView().environmentObject(appState)
-                    }
-                    secondaryActionLink(title: "Receiver Progress", icon: "clock.fill", tint: teal, subtitle: "Counts and updates without private assignments", accessibilityIdentifier: "quick-action-activity") {
-                        ActivityFeedView().environmentObject(appState)
-                    }
-                    secondaryActionLink(title: "Settings", icon: "gearshape.fill", tint: mid, subtitle: "Circle preferences", accessibilityIdentifier: "quick-action-settings") {
-                        SettingsView().environmentObject(appState)
-                    }
-                    if let circle = appState.activeCircle {
-                        ShareLink(
-                            item: "Join \(circle.name) on CareLoop!\nCare Circle code: \(circle.id)",
-                            subject: Text("Join my Care Circle")
-                        ) {
-                            secondaryCard(title: "Share", icon: "square.and.arrow.up", tint: teal, subtitle: "Invite by message or link")
-                        }
-                    }
+    @ViewBuilder
+    private var moreActions: some View {
+        secondaryActionLink(title: "Settings", icon: "gearshape.fill", tint: teal, subtitle: "Circle preferences and widgets", accessibilityIdentifier: "quick-action-settings") {
+            SettingsView()
+        }
+        secondaryActionLink(title: isOrganizer ? "Activity" : "Receiver Progress", icon: "clock.fill", tint: teal, subtitle: isOrganizer ? "Review care timeline" : "Counts and updates without private assignments", accessibilityIdentifier: "quick-action-activity") {
+            ActivityFeedView()
+        }
+        if isOrganizer {
+            secondaryActionLink(title: "Insights", icon: "chart.bar.fill", tint: teal, subtitle: "See completion patterns", accessibilityIdentifier: "quick-action-insights") {
+                AdminInsightsView()
+            }
+            if let upgradeRecipient {
+                secondaryActionButton(title: "Unlock Premium", icon: "crown.fill", tint: teal, subtitle: "Upgrade \(upgradeRecipient.name)'s workflow", accessibilityIdentifier: "quick-action-upgrade-premium") {
+                    paywallRecipient = upgradeRecipient
                 }
             }
         }
@@ -425,7 +452,7 @@ private struct CircleHomeContent: View {
             rowLayout {
                 sectionHeader("Next Up")
                 if typeSize < .xxLarge { Spacer(minLength: 0) }
-                Button { deepLinkToTaskBoard = true } label: {
+                Button { section = .plan } label: {
                     Text(loading || error != nil ? "Open task board" : "View all \(openTaskCount) open tasks")
                         .font(.subheadline.bold())
                         .frame(minHeight: 44)
@@ -474,7 +501,7 @@ private struct CircleHomeContent: View {
                                 })
                                 .environmentObject(appState)
                             } label: {
-                                previewRow(task)
+                                previewRow(task, priority: index == 0)
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("next-up-\(task.id)")
@@ -615,7 +642,7 @@ private struct CircleHomeContent: View {
         return task.assignee?.name ?? activeCircle?.members?.first(where: { $0.userId == owner })?.user?.name ?? "Name unavailable"
     }
 
-    private func previewRow(_ task: CareTask) -> some View {
+    private func previewRow(_ task: CareTask, priority: Bool = false) -> some View {
         let receiver = task.recipient?.name ?? activeRecipients.first(where: { $0.id == task.recipientId })?.name
         let owner = previewOwner(task)
         let tint = task.isOverdue ? warning : teal
@@ -629,14 +656,17 @@ private struct CircleHomeContent: View {
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 5) {
-                Text(task.title).font(.headline).foregroundStyle(dark)
-                if let receiver {
-                    Text("For \(receiver)").font(.subheadline).foregroundStyle(dark)
+                if priority {
+                    Text(task.dueAt.map { dueLabel(for: $0) } ?? "Anytime")
+                        .font(.subheadline.bold()).foregroundStyle(tint)
                 }
-                Text(task.dueAt.map { dueLabel(for: $0) } ?? "Anytime")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(tint)
-                Text(task.assigneeId == nil ? "Unassigned" : "Assigned to: \(owner)")
+                Text(task.title).font(priority ? .title2.bold() : .headline).foregroundStyle(dark)
+                if !priority {
+                    Text(task.dueAt.map { dueLabel(for: $0) } ?? "Anytime")
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(tint)
+                }
+                Text([receiver.map { "For \($0)" }, task.assigneeId == nil ? "Unassigned" : "Assigned to: \(owner)"]
+                    .compactMap { $0 }.joined(separator: " · "))
                     .font(.footnote)
                     .foregroundStyle(mid)
             }
@@ -651,78 +681,10 @@ private struct CircleHomeContent: View {
             }
         }
         .multilineTextAlignment(.leading)
-        .padding(.vertical, 14)
+        .padding(.vertical, priority ? 18 : 10)
         .padding(.horizontal, 16)
+        .background(tint.opacity(priority ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 20))
         .contentShape(Rectangle())
-    }
-
-    private func featuredActionLink<Destination: View>(
-        title: String,
-        subtitle: String,
-        icon: String,
-        badge: String?,
-        badgeColor: Color,
-        accessibilityIdentifier: String,
-        @ViewBuilder destination: () -> Destination
-    ) -> some View {
-        NavigationLink {
-            destination()
-        } label: {
-            featuredCard(title: title, subtitle: subtitle, icon: icon, badge: badge, badgeColor: badgeColor)
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(accessibilityIdentifier)
-    }
-
-    private func featuredCard(title: String, subtitle: String, icon: String, badge: String?, badgeColor: Color) -> some View {
-        rowLayout {
-            ZStack {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [teal.opacity(0.18), teal.opacity(0.10)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                Image(systemName: icon)
-                    .font(.title3.weight(.semibold))
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    .foregroundStyle(teal)
-            }
-            .frame(width: 48, height: 48)
-            .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 5) {
-                rowLayout {
-                    Text(title)
-                        .font(.title3.weight(.bold))
-                        .foregroundStyle(dark)
-                    if let badge {
-                        Text(badge)
-                            .font(.footnote.weight(.bold))
-                            .foregroundStyle(badgeColor)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(badgeColor.opacity(0.10), in: Capsule())
-                    }
-                }
-                Text(subtitle)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(mid)
-            }
-            if typeSize < .xxLarge {
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(mid)
-                    .accessibilityHidden(true)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .multilineTextAlignment(.leading)
-        .padding(16)
-        .background(card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     private func secondaryActionLink<Destination: View>(
@@ -758,29 +720,25 @@ private struct CircleHomeContent: View {
     }
 
     private func secondaryCard(title: String, icon: String, tint: Color, subtitle: String) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(tint.opacity(0.10))
+        HStack(spacing: 12) {
+            if !typeSize.isAccessibilitySize {
                 Image(systemName: icon)
                     .font(.title3.weight(.semibold))
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .foregroundStyle(tint)
+                    .frame(width: 40, height: 40)
+                    .background(tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+                    .accessibilityHidden(true)
             }
-            .frame(width: 42, height: 42)
-
-            Text(title)
-                .font(.body.weight(.bold))
-                .foregroundStyle(dark)
-            Text(subtitle)
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(mid)
-                .multilineTextAlignment(.leading)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.body.bold()).foregroundStyle(dark)
+                Text(subtitle).font(.footnote).foregroundStyle(mid)
+            }
+            .multilineTextAlignment(.leading)
             Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.footnote).foregroundStyle(mid).accessibilityHidden(true)
         }
-        .frame(maxWidth: .infinity, minHeight: 140, alignment: .leading)
-        .padding(16)
-        .background(card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(14)
+        .background(card, in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func homeShell<Content: View>(@ViewBuilder content: () -> Content) -> some View {
@@ -924,6 +882,7 @@ private struct CircleHomeContent: View {
               appState.pendingTaskCircleId == nil || appState.pendingTaskCircleId == appState.activeCircle?.id,
               !deepLinkToTaskBoard
         else { return }
-        deepLinkToTaskBoard = true
+        if isReceiver { deepLinkToTaskBoard = true }
+        else { section = .plan }
     }
 }

@@ -10,18 +10,20 @@ struct PlannerSnapshot: Codable {
         let receiver: String?
         let due: Date?
         let mine: Bool
+        let unassigned: Bool?
         let canComplete: Bool
         let canSnooze: Bool
         let appointment: Bool
         let receiverID: String?
 
         init(id: String, title: String, receiver: String?, due: Date?, mine: Bool,
-             canComplete: Bool, canSnooze: Bool, appointment: Bool = false, receiverID: String? = nil) {
+             canComplete: Bool, canSnooze: Bool, appointment: Bool = false, receiverID: String? = nil, unassigned: Bool? = nil) {
             self.id = id
             self.title = title
             self.receiver = receiver
             self.due = due
             self.mine = mine
+            self.unassigned = unassigned
             self.canComplete = canComplete
             self.canSnooze = canSnooze
             self.appointment = appointment
@@ -34,15 +36,18 @@ struct PlannerSnapshot: Codable {
     let items: [Item]
     let detailed: Bool
     let updatedAt: Date
+    let visitsAvailable: Bool?
 
-    init(userID: String, circleID: String, items: [Item], detailed: Bool = false, updatedAt: Date = Date()) {
+    init(userID: String, circleID: String, items: [Item], detailed: Bool = false, updatedAt: Date = Date(),
+         visitsAvailable: Bool? = nil) {
         self.userID = userID
         self.circleID = circleID
         self.detailed = detailed
         self.updatedAt = updatedAt
+        self.visitsAvailable = visitsAvailable
         self.items = detailed ? items : items.map {
             Item(id: $0.id, title: "", receiver: nil, due: $0.due, mine: $0.mine,
-                 canComplete: false, canSnooze: false, appointment: $0.appointment)
+                 canComplete: false, canSnooze: false, appointment: $0.appointment, unassigned: $0.unassigned)
         }
     }
 
@@ -81,6 +86,53 @@ struct PlannerSnapshot: Codable {
               let snapshot = try? JSONDecoder().decode(PlannerSnapshot.self, from: data),
               snapshot.isCurrent(at: Date()) else { return nil }
         return snapshot
+    }
+}
+
+// Work exclusively from the filtered rows so counts never leak other receivers.
+enum WidgetSummary {
+    struct Bucket: Identifiable, Equatable {
+        let id: String
+        let count: Int
+    }
+
+    static func dayParts(_ tasks: [PlannerSnapshot.Item], at now: Date,
+                         calendar: Calendar = .current) -> [Bucket] {
+        var counts = [0, 0, 0, 0]
+        for item in tasks where !item.appointment {
+            guard let due = item.due else { continue }
+            if due < now { counts[0] += 1 }
+            else if calendar.isDate(due, inSameDayAs: now) {
+                let hour = calendar.component(.hour, from: due)
+                counts[hour < 12 ? 1 : (hour < 17 ? 2 : 3)] += 1
+            }
+        }
+        return zip(["Overdue", "Morning", "Afternoon", "Evening"], counts)
+            .map { Bucket(id: $0.0, count: $0.1) }
+    }
+
+    static func workload(_ rows: [PlannerSnapshot.Item]) -> [Bucket] {
+        let tasks = rows.filter { !$0.appointment }
+        let mine = tasks.filter { $0.mine }.count
+        let rest = tasks.filter { !$0.mine }
+        // An older snapshot cannot distinguish unassigned tasks from other owners.
+        if rest.contains(where: { $0.unassigned == nil }) {
+            return [Bucket(id: "Assigned to me", count: mine), Bucket(id: "Other tasks", count: rest.count)]
+        }
+        let free = rest.filter { $0.unassigned == true }.count
+        return [Bucket(id: "Assigned to me", count: mine),
+                Bucket(id: "With others", count: rest.count - free),
+                Bucket(id: "Unassigned", count: free)]
+    }
+
+    static func period(for due: Date?, at now: Date, calendar: Calendar = .current) -> String {
+        guard let due else { return "Anytime" }
+        if due < now { return "Overdue" }
+        if calendar.isDate(due, inSameDayAs: now) { return "Today" }
+        if let next = calendar.date(byAdding: .day, value: 1, to: now),
+           calendar.isDate(due, inSameDayAs: next) { return "Tomorrow" }
+        if calendar.isDate(due, equalTo: now, toGranularity: .weekOfYear) { return "This week" }
+        return "Later"
     }
 }
 

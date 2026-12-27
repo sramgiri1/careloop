@@ -14,6 +14,15 @@ private enum Panel: String {
         }
     }
 
+    var icon: String {
+        switch self {
+        case .next: return "clock"
+        case .today: return "calendar"
+        case .family: return "person.2"
+        case .appointments: return "calendar.badge.clock"
+        }
+    }
+
     var families: [WidgetFamily] {
         switch self {
         case .next: return [.systemSmall, .systemMedium, .accessoryRectangular, .accessoryInline, .accessoryCircular]
@@ -24,7 +33,11 @@ private enum Panel: String {
     }
 
     var destination: URL? {
-        URL(string: self == .appointments ? "careloop://appointment" : "careloop://today")
+        switch self {
+        case .appointments: return URL(string: "careloop://appointment")
+        case .family: return URL(string: "careloop://week")
+        default: return URL(string: "careloop://today")
+        }
     }
 }
 
@@ -84,6 +97,9 @@ private struct PlannerProvider: AppIntentTimelineProvider {
         guard let snapshot, snapshot.isCurrent(at: date) else {
             return PlannerEntry(date: date, snapshot: nil, rows: [], filtered: scoped)
         }
+        if panel == .appointments && snapshot.visitsAvailable == false {
+            return PlannerEntry(date: date, snapshot: nil, rows: [], filtered: scoped)
+        }
         let rows = snapshot.items.filter { item in
             if let receiver = filter.receiver, PlannerPerson.key(item, in: snapshot) != receiver.id { return false }
             if panel == .appointments { return item.appointment && (item.due ?? .distantPast) > date }
@@ -110,7 +126,9 @@ private struct PlannerProvider: AppIntentTimelineProvider {
             if let midnight = Calendar.current.dateInterval(of: .day, for: now)?.end, midnight < expiry {
                 dates.append(midnight)
             }
-            dates += snapshot.items.compactMap(\.due).filter { $0 > now && $0 < expiry }
+            // Move just past the deadline to avoid missing the change to overdue.
+            dates += snapshot.items.compactMap(\.due).map { $0.addingTimeInterval(1) }
+                .filter { $0 > now && $0 < expiry }
             dates.append(expiry)
         }
         let entries = Set(dates).sorted().map { entry(configuration, date: $0, snapshot: snapshot) }
@@ -124,6 +142,7 @@ private struct PlannerCard: View {
     @Environment(\.widgetFamily) private var family
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var appearance
+    @Environment(\.showsWidgetContainerBackground) private var showsBackground
 
     private var accent: Color {
         appearance == .dark ? Color(red: 0.40, green: 0.89, blue: 0.82) : Color(red: 0.02, green: 0.39, blue: 0.37)
@@ -133,6 +152,18 @@ private struct PlannerCard: View {
         let count = entry.rows.count
         if panel == .appointments { return count == 1 ? "1 appointment" : "\(count) appointments" }
         return count == 1 ? "1 open task" : "\(count) open tasks"
+    }
+
+    private var isHome: Bool {
+        family == .systemSmall || family == .systemMedium || family == .systemLarge
+    }
+
+    private var filled: Bool {
+        panel == .next && isHome && appearance == .light && showsBackground
+    }
+
+    private var period: String {
+        WidgetSummary.period(for: entry.rows.first?.due, at: entry.date)
     }
 
     private var limit: Int {
@@ -162,11 +193,13 @@ private struct PlannerCard: View {
             }
         }
         .widgetURL(destination)
-        .containerBackground(for: .widget) { Color(uiColor: .systemBackground) }
+        .containerBackground(for: .widget) {
+            filled ? Color(red: 0, green: 0.39, blue: 0.36) : Color(uiColor: .systemBackground)
+        }
     }
 
     private var destination: URL? {
-        if panel == .next, entry.snapshot?.detailed == true, let row = entry.rows.first,
+        if panel == .next, isHome, entry.snapshot?.detailed == true, let row = entry.rows.first,
            let snapshot = entry.snapshot {
             return URL(string: "careloop://task/\(snapshot.circleID)/\(row.id)")
         }
@@ -174,60 +207,196 @@ private struct PlannerCard: View {
     }
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(panel.name).font(.subheadline.bold()).foregroundStyle(accent)
+        VStack(alignment: .leading, spacing: entry.snapshot?.detailed == true ? 2 : 6) {
+            HStack(spacing: 4) {
+                Image(systemName: panel.icon).accessibilityHidden(true)
+                Text(panel.name).lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
-                if family != .systemSmall, let updated = entry.snapshot?.updatedAt {
-                    Text(updated, style: .time).font(.caption2).foregroundStyle(.secondary)
-                        .accessibilityLabel("Updated at \(updated.formatted(date: .omitted, time: .shortened))")
+                if entry.filtered {
+                    Image(systemName: "line.3.horizontal.decrease.circle").accessibilityLabel("Filtered")
                 }
             }
+            .font(.subheadline.bold())
+            .foregroundStyle(filled ? Color.white : accent)
+            Spacer(minLength: 0)
             if let snapshot = entry.snapshot {
-                if !snapshot.detailed || entry.rows.isEmpty {
-                    Spacer(minLength: 0)
-                    Text(entry.rows.isEmpty && entry.filtered ? "No matching items" : countLabel)
-                        .font(.headline).privacySensitive()
-                    Text("View in CareLoop").font(.caption).foregroundStyle(.secondary)
+                if entry.rows.isEmpty {
+                    Text(emptyLabel).font(.headline).privacySensitive()
                 } else {
-                    ForEach(Array(entry.rows.prefix(limit))) { item in
-                        HStack(spacing: 6) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.title).font(.headline).lineLimit(family == .systemSmall ? 2 : 1)
-                                Text(metadata(item)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .privacySensitive()
-                            if !item.appointment && family != .systemSmall && !typeSize.isAccessibilitySize {
-                                if item.canComplete {
-                                    action("done", "checkmark.circle", "Complete", snapshot, item)
-                                }
-                                if item.canSnooze && panel == .next {
-                                    action("snooze15", "clock.arrow.circlepath", "Snooze 15 minutes", snapshot, item)
-                                }
-                            }
-                        }
-                    }
+                    summary(snapshot).privacySensitive()
                 }
             } else {
-                Spacer(minLength: 0)
                 Label("Open CareLoop to refresh", systemImage: "arrow.clockwise").font(.subheadline)
             }
             Spacer(minLength: 0)
         }
+        .foregroundStyle(filled ? Color.white : Color.primary)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+
+    private var emptyLabel: String {
+        if entry.filtered { return "No matching items" }
+        switch panel {
+        case .next, .family: return "No open tasks"
+        case .today: return "Nothing due today"
+        case .appointments: return "No upcoming visits"
+        }
+    }
+
+    @ViewBuilder
+    private func summary(_ snapshot: PlannerSnapshot) -> some View {
+        switch panel {
+        case .next:
+            Text(snapshot.detailed ? nextHeading : period)
+                .font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.7)
+            if snapshot.detailed {
+                detailedRows(snapshot)
+            } else {
+                Text(family == .systemSmall ? "View task board" : countLabel + " · Open CareLoop")
+                    .font(.subheadline).lineLimit(2)
+            }
+        case .appointments:
+            if snapshot.detailed {
+                if family == .systemSmall, let due = entry.rows.first?.due {
+                    Text(due, format: .dateTime.month().day())
+                        .font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                }
+                detailedRows(snapshot)
+            } else {
+                Text(period).font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                Text(countLabel + " ahead").font(.subheadline).lineLimit(2)
+                if family == .systemMedium && !typeSize.isAccessibilitySize {
+                    let today = entry.rows.filter { row in
+                        row.due.map { Calendar.current.isDate($0, inSameDayAs: entry.date) } ?? false
+                    }
+                    Text("\(today.count) today · View visits").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        case .today:
+            if !snapshot.detailed || (family == .systemLarge && !typeSize.isAccessibilitySize) { daySummary }
+            if snapshot.detailed { detailedRows(snapshot) }
+        case .family:
+            if snapshot.detailed { familyRows }
+            else { workload }
+        }
+    }
+
+    private var nextHeading: String {
+        guard let due = entry.rows.first?.due, due >= entry.date,
+              Calendar.current.isDate(due, inSameDayAs: entry.date) else { return period }
+        return due.formatted(date: .omitted, time: .shortened)
+    }
+
+    private var daySummary: some View {
+        let parts = WidgetSummary.dayParts(entry.rows, at: entry.date).filter { $0.count > 0 }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 6) {
+                ForEach(parts) { part in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("\(part.count)").font(.title2.bold()).monospacedDigit()
+                        Text(part.id).font(.caption).lineLimit(1).minimumScaleFactor(0.75)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            HStack(spacing: 3) {
+                ForEach(parts) { part in
+                    Capsule().fill(part.id == "Overdue" ? Color.orange : accent)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .frame(height: 6)
+            .accessibilityHidden(true)
+            if family == .systemLarge && entry.snapshot?.detailed == false && !typeSize.isAccessibilitySize {
+                Divider()
+                workload
+            }
+        }
+    }
+
+    private var workload: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(WidgetSummary.workload(entry.rows)) { group in
+                HStack {
+                    Text(group.id).font(.subheadline)
+                    Spacer()
+                    Text("\(group.count)").font(.title3.bold()).monospacedDigit()
+                }
+                .accessibilityElement(children: .combine)
+                ProgressView(value: Double(group.count), total: Double(max(1, entry.rows.count)))
+                    .tint(accent).accessibilityHidden(true)
+            }
+        }
+    }
+
+    private var familyRows: some View {
+        let groups = Dictionary(grouping: entry.rows) { $0.receiverID ?? "" }
+        let ordered = groups.keys.sorted { lhs, rhs in
+            let first = groups[lhs]?.first?.due ?? Date.distantFuture
+            let second = groups[rhs]?.first?.due ?? Date.distantFuture
+            return first == second ? lhs < rhs : first < second
+        }
+        let visible = Array(ordered.prefix(typeSize.isAccessibilitySize ? 2 : 4))
+        return VStack(alignment: .leading, spacing: 12) {
+            ForEach(visible, id: \.self) { key in
+                if let rows = groups[key], let first = rows.first {
+                    let overdue = rows.filter { ($0.due ?? Date.distantFuture) < entry.date }.count
+                    HStack {
+                        Image(systemName: "person.crop.circle").font(.title2).foregroundStyle(accent)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(first.receiver ?? "Care tasks").font(.headline).lineLimit(1)
+                            Text("\(rows.count) open · \(overdue) overdue").font(.caption).lineLimit(1)
+                        }
+                        Spacer()
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            if ordered.count > visible.count {
+                Text("+\(ordered.count - visible.count) more").font(.caption)
+            }
+        }
+    }
+
+    private func detailedRows(_ snapshot: PlannerSnapshot) -> some View {
+        ForEach(Array(entry.rows.prefix(limit))) { item in
+            HStack(spacing: 5) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.title).font(.subheadline.bold())
+                        .lineLimit(family == .systemSmall ? 2 : 1)
+                    let detail = metadata(item)
+                    if !detail.isEmpty {
+                        Text(detail).font(.caption)
+                            .foregroundStyle(filled ? Color.white : Color.secondary).lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !item.appointment && family != .systemSmall && !typeSize.isAccessibilitySize {
+                    if item.canComplete { action("done", "checkmark.circle", "Complete", snapshot, item) }
+                    if item.canSnooze && panel == .next {
+                        action("snooze15", "clock.arrow.circlepath", "Snooze 15 minutes", snapshot, item)
+                    }
+                }
+            }
+        }
     }
 
     private func metadata(_ item: PlannerSnapshot.Item) -> String {
-        let time = item.due.map { due in
-            (due <= entry.date ? "Overdue · " : "") + due.formatted(date: .abbreviated, time: .shortened)
-        } ?? "Anytime"
-        return [item.receiver, time].compactMap { $0 }.joined(separator: " · ")
+        let time: String? = item.due.flatMap { due in
+            let today = Calendar.current.isDate(due, inSameDayAs: entry.date)
+            if panel == .next && today && due >= entry.date { return "Today" }
+            let short = today || (item.appointment && family == .systemSmall)
+            let warning = panel != .next && due < entry.date ? "Overdue · " : ""
+            return warning + due.formatted(date: short ? .omitted : .abbreviated, time: .shortened)
+        }
+        return [time, item.receiver].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func action(_ name: String, _ icon: String, _ label: String,
                         _ snapshot: PlannerSnapshot, _ item: PlannerSnapshot.Item) -> some View {
         Button(intent: PlannerTaskAction(name, snapshot: snapshot, item: item)) {
-            Image(systemName: icon).font(.title2).foregroundStyle(accent)
+            Image(systemName: icon).font(.title2).foregroundStyle(filled ? Color.white : accent)
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -263,12 +432,12 @@ private struct QuickProvider: TimelineProvider {
 private struct QuickCapture: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "careloop.capture", provider: QuickProvider()) { _ in
-            VStack(alignment: .leading, spacing: 0) {
-                shortcut("New task", "plus.circle", "new-task")
-                shortcut("Appointment", "calendar", "appointment")
-                shortcut("Prepare call", "phone", "call")
+            HStack(spacing: 8) {
+                shortcut("Task", "plus", "new-task")
+                shortcut("Visit", "calendar", "appointment")
+                shortcut("Call", "phone", "call")
             }
-            .containerBackground(for: .widget) { Color(uiColor: .systemBackground) }
+            .containerBackground(for: .widget) { Color(uiColor: .systemGroupedBackground) }
         }
         .configurationDisplayName("Quick capture")
         .description("Start a task, plan an appointment or prepare for a call.")
@@ -277,8 +446,13 @@ private struct QuickCapture: Widget {
 
     private func shortcut(_ label: String, _ icon: String, _ host: String) -> some View {
         Link(destination: URL(string: "careloop://" + host)!) {
-            Label(label, systemImage: icon).font(.subheadline.bold())
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            VStack(spacing: 6) {
+                Image(systemName: icon).font(.title2).foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(Color(red: 0, green: 0.39, blue: 0.36), in: Circle())
+                Text(label).font(.subheadline.bold()).lineLimit(1).foregroundStyle(.primary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
         }
     }
 }

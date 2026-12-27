@@ -17,21 +17,17 @@ struct NewTaskView: View {
     // MARK: – Shared fields
     @State private var title       = ""
     @State private var notes       = ""
-    @State private var notesOpen   = false
     @State private var priority    = TaskPriority.normal
     @State private var assigneeId: String?
     @State private var recipientId: String
 
     // MARK: – Task mode
-    private enum TaskMode { case once, repeating }
-    @State private var taskMode: TaskMode = .once
+    @State private var taskMode: TaskScheduleMode = .once
 
     // MARK: – One-time due
     @State private var hasDue            = false
     @State private var dueDate           = Calendar.current.startOfDay(for: Date())
     @State private var dueTime           = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date()) ?? Date()
-    @State private var showDueCustom     = false
-    @State private var showDueTimePicker = false
 
     // MARK: – Repeating schedule
     @State private var freq            = TaskRecurrenceFrequency.daily
@@ -43,8 +39,6 @@ struct NewTaskView: View {
     // MARK: – Repeating start + time
     @State private var startDate           = Calendar.current.startOfDay(for: Date())
     @State private var startTime           = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date()) ?? Date()
-    @State private var showStartCustom     = false
-    @State private var showStartTimePicker = false
 
     @State private var loading = false
     @State private var error:  String?
@@ -71,37 +65,38 @@ struct NewTaskView: View {
     }
 
     // MARK: – Design tokens
-    private let teal = Color(red: 0.16, green: 0.80, blue: 0.72)
-    private let bg   = Color(uiColor: .systemGroupedBackground)
-    private let card = Color(uiColor: .secondarySystemGroupedBackground)
+    private let teal = CareTheme.accent
+    private let bg   = CareTheme.background
+    private let card = CareTheme.card
 
     // MARK: – Body
 
     var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 14) {
+                VStack(spacing: 10) {
                     titleCard
-                    modeToggle
-
+                    TaskModeControl(mode: $taskMode)
                     if taskMode == .once {
-                        whenCard
+                        TaskDueFields(hasDue: $hasDue, day: $dueDate, time: $dueTime)
+                    } else if recurrenceLocked {
+                        premiumLockCard
                     } else {
-                        if recurrenceLocked {
-                            premiumLockCard
-                        } else {
-                            scheduleCard
-                            startTimeCard
-                            endsCard
-                        }
+                        TaskRepeatFields(
+                            frequency: $freq, interval: $customInterval, weekdays: $weekdays,
+                            start: $startDate, time: $startTime, hasEnd: $recurrenceHasEnd, end: $endsAt
+                        )
                     }
 
                     if activeRecipients.count == 1, let chosen = activeRecipients.first {
-                            Label(chosen.name, systemImage: "person.fill").font(.headline)
-                        } else { recipientCard }
-                    priorityCard
+                        LabeledContent("For", value: chosen.name)
+                            .font(.subheadline.weight(.medium))
+                            .padding(.horizontal, 12)
+                    } else {
+                        recipientCard
+                    }
                     if !activeRecipients.isEmpty && !availableAssignees.isEmpty { assigneeCard }
-                    notesCard
+                    TaskExtraFields(priority: $priority, notes: $notes)
                     if let error {
                         Text(error)
                             .font(.footnote)
@@ -114,6 +109,7 @@ struct NewTaskView: View {
                 .padding(.top, 14)
                 .padding(.horizontal, 16)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(bg.ignoresSafeArea())
             .navigationTitle("New Task")
             .navigationBarTitleDisplayMode(.inline)
@@ -163,202 +159,6 @@ struct NewTaskView: View {
             .accessibilityIdentifier("new-task-title-field")
     }
 
-    // MARK: – Mode toggle
-
-    private var modeToggle: some View {
-        HStack(spacing: 0) {
-            modeButton(.once,      icon: "calendar.badge.checkmark", label: "One-time")
-            modeButton(.repeating, icon: "arrow.clockwise",          label: "Repeating")
-        }
-        .padding(4)
-        .background(card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-
-    private func modeButton(_ mode: TaskMode, icon: String, label: String) -> some View {
-        let active = taskMode == mode
-        return Button {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) { taskMode = mode }
-        } label: {
-            HStack(spacing: 7) {
-                Image(systemName: icon)
-                    .font(.system(size: 13, weight: .semibold))
-                Text(label)
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
-            }
-            .foregroundStyle(active ? .white : .secondary)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
-            .background(
-                active
-                    ? AnyShapeStyle(LinearGradient(
-                        colors: [teal, Color(red: 0.13, green: 0.56, blue: 0.87)],
-                        startPoint: .leading, endPoint: .trailing))
-                    : AnyShapeStyle(Color.clear),
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-            )
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(mode == .once ? "task-mode-once-button" : "task-mode-repeating-button")
-    }
-
-    // MARK: – When card (one-time)
-
-    private var whenCard: some View {
-        CardShell {
-            sectionLabel("When")
-
-            // Quick-pick chips
-            HStack(spacing: 8) {
-                quickChip("None",     isOn: !hasDue) {
-                    withAnimation { hasDue = false; showDueCustom = false }
-                }
-                quickChip("Today",    isOn: hasDue && !showDueCustom && Calendar.current.isDateInToday(dueDate)) {
-                    withAnimation { hasDue = true; showDueCustom = false; dueDate = today }
-                }
-                quickChip("Tomorrow", isOn: hasDue && !showDueCustom && Calendar.current.isDateInTomorrow(dueDate)) {
-                    withAnimation { hasDue = true; showDueCustom = false; dueDate = tomorrow }
-                }
-                customDateChip(active: showDueCustom, date: hasDue ? dueDate : nil) {
-                    withAnimation { hasDue = true; showDueCustom.toggle() }
-                }
-            }
-            .padding(.bottom, hasDue ? 0 : 14)
-
-            if hasDue {
-                if showDueCustom {
-                    cardDivider
-                    DatePicker("", selection: $dueDate, displayedComponents: [.date])
-                        .labelsHidden()
-                        .datePickerStyle(.graphical)
-                        .padding(.horizontal, 6)
-                        .tint(teal)
-                }
-
-                cardDivider
-                expandableTimeRow(
-                    time: $dueTime,
-                    isExpanded: $showDueTimePicker,
-                    label: "Time"
-                )
-            }
-        }
-    }
-
-    // MARK: – Schedule card (repeating)
-
-    private var scheduleCard: some View {
-        CardShell {
-            sectionLabel("Repeats")
-
-            HStack(spacing: 8) {
-                ForEach([TaskRecurrenceFrequency.daily, .weekly, .monthly, .custom], id: \.self) { f in
-                    let labels: [TaskRecurrenceFrequency: String] = [
-                        .daily: "Daily", .weekly: "Weekly", .monthly: "Monthly", .custom: "Custom"
-                    ]
-                    quickChip(labels[f] ?? f.label, isOn: freq == f) {
-                        withAnimation(.spring(response: 0.28)) { freq = f }
-                    }
-                }
-            }
-            .padding(.bottom, freq == .weekly || freq == .custom ? 0 : 14)
-
-            if freq == .weekly {
-                cardDivider
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Days of week")
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.secondary)
-                        .textCase(.uppercase)
-                        .tracking(0.4)
-                    TaskWeekdayPicker(selection: $weekdays)
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
-            }
-
-            if freq == .custom {
-                cardDivider
-                Stepper(value: $customInterval, in: 2...90) {
-                    HStack {
-                        Text("Interval")
-                            .font(.system(size: 15, weight: .medium, design: .rounded))
-                        Spacer()
-                        Text("Every \(customInterval) days")
-                            .font(.system(size: 15, weight: .medium, design: .rounded))
-                            .foregroundStyle(teal)
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 13)
-                .padding(.bottom, 2)
-            }
-        }
-    }
-
-    // MARK: – Start date + time card (repeating)
-
-    private var startTimeCard: some View {
-        CardShell {
-            sectionLabel("Starts on")
-
-            HStack(spacing: 8) {
-                quickChip("Today",    isOn: !showStartCustom && Calendar.current.isDateInToday(startDate)) {
-                    withAnimation { showStartCustom = false; startDate = today }
-                }
-                quickChip("Tomorrow", isOn: !showStartCustom && Calendar.current.isDateInTomorrow(startDate)) {
-                    withAnimation { showStartCustom = false; startDate = tomorrow }
-                }
-                customDateChip(active: showStartCustom, date: showStartCustom ? startDate : nil) {
-                    withAnimation { showStartCustom.toggle() }
-                }
-            }
-            .padding(.bottom, showStartCustom ? 0 : 0)
-
-            if showStartCustom {
-                cardDivider
-                DatePicker("", selection: $startDate, in: today..., displayedComponents: [.date])
-                    .labelsHidden()
-                    .datePickerStyle(.graphical)
-                    .padding(.horizontal, 6)
-                    .tint(teal)
-            }
-
-            cardDivider
-            expandableTimeRow(
-                time: $startTime,
-                isExpanded: $showStartTimePicker,
-                label: "Time of day"
-            )
-        }
-    }
-
-    // MARK: – Ends card (repeating)
-
-    private var endsCard: some View {
-        CardShell {
-            sectionLabel("Ends")
-
-            HStack(spacing: 8) {
-                quickChip("Never",   isOn: !recurrenceHasEnd) {
-                    withAnimation { recurrenceHasEnd = false }
-                }
-                quickChip("On date", isOn: recurrenceHasEnd) {
-                    withAnimation { recurrenceHasEnd = true }
-                }
-            }
-            .padding(.bottom, recurrenceHasEnd ? 0 : 14)
-
-            if recurrenceHasEnd {
-                cardDivider
-                DatePicker("", selection: $endsAt, in: startDate..., displayedComponents: [.date])
-                    .labelsHidden()
-                    .datePickerStyle(.graphical)
-                    .padding(.horizontal, 6)
-                    .tint(teal)
-            }
-        }
-    }
-
     private var activeRecipients: [CareRecipient] {
         TaskWorkflowPolicy.activeRecipients(recipients)
     }
@@ -389,7 +189,7 @@ struct NewTaskView: View {
     @ViewBuilder
     private var recipientCard: some View {
         if activeRecipients.isEmpty {
-            CardShell {
+            TaskFormCard {
                 VStack(alignment: .leading, spacing: 8) {
                     Label(inactiveReceiverTitle, systemImage: "person.crop.circle.badge.exclamationmark")
                         .font(.system(size: 15, weight: .bold, design: .rounded))
@@ -408,12 +208,12 @@ struct NewTaskView: View {
             }
             .accessibilityIdentifier("new-task-inactive-receiver-block")
         } else {
-            CardShell {
+            TaskFormCard {
                 HStack {
                     Label("For", systemImage: "person.fill")
                         .font(.system(size: 15, weight: .medium, design: .rounded))
                     Spacer()
-                    Picker("", selection: $recipientId) {
+                    Picker("Care receiver", selection: $recipientId) {
                         ForEach(activeRecipients) { r in
                             Text(r.name).tag(r.id)
                         }
@@ -422,13 +222,13 @@ struct NewTaskView: View {
                     .tint(teal)
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 13)
+                .padding(.vertical, 7)
             }
         }
     }
 
     private var premiumLockCard: some View {
-        CardShell {
+        TaskFormCard {
             VStack(alignment: .leading, spacing: 10) {
                 sectionLabel("Repeating Schedules")
                 VStack(alignment: .leading, spacing: 8) {
@@ -479,43 +279,15 @@ struct NewTaskView: View {
         .accessibilityIdentifier("task-recurring-request-upgrade-button")
     }
 
-    // MARK: – Priority card
-
-    private var priorityCard: some View {
-        CardShell {
-            sectionLabel("Priority")
-            HStack(spacing: 8) {
-                ForEach(TaskPriority.allCases, id: \.self) { p in
-                    let active = priority == p
-                    Button { withAnimation { priority = p } } label: {
-                        Text(p.label)
-                            .font(.system(size: 13, weight: .semibold, design: .rounded))
-                            .foregroundStyle(active ? .white : priorityColor(p))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
-                            .background(
-                                active
-                                    ? AnyShapeStyle(priorityColor(p))
-                                    : AnyShapeStyle(priorityColor(p).opacity(0.10)),
-                                in: Capsule()
-                            )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.bottom, 14)
-        }
-    }
-
     // MARK: – Assignee card
 
     private var assigneeCard: some View {
-        CardShell {
+        TaskFormCard {
             HStack {
                 Label("Assign to", systemImage: "person.2.fill")
                     .font(.system(size: 15, weight: .medium, design: .rounded))
                 Spacer()
-                Picker("", selection: Binding(
+                Picker("Assign to", selection: Binding(
                     get: { assigneeId ?? "" },
                     set: { assigneeId = $0.isEmpty ? nil : $0 }
                 )) {
@@ -530,48 +302,7 @@ struct NewTaskView: View {
                 .tint(teal)
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 13)
-        }
-    }
-
-    // MARK: – Notes card
-
-    private var notesCard: some View {
-        CardShell {
-            Button {
-                withAnimation(.spring(response: 0.28)) { notesOpen.toggle() }
-            } label: {
-                HStack {
-                    Label(
-                        notesOpen ? "Notes" : (notes.isEmpty ? "Add notes" : notes),
-                        systemImage: "note.text"
-                    )
-                    .font(.system(size: 15, weight: .medium, design: .rounded))
-                    .foregroundStyle(notes.isEmpty && !notesOpen ? .secondary : .primary)
-                    .lineLimit(1)
-                    Spacer()
-                    Image(systemName: notesOpen ? "chevron.up" : "chevron.down")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
-            }
-            .buttonStyle(.plain)
-
-            if notesOpen {
-                cardDivider
-                TextField("Notes (optional)", text: $notes, axis: .vertical)
-                    .font(.system(size: 15, design: .rounded))
-                    .lineLimit(3...6)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                Text("Don't include medical details — use titles like \"Doctor appointment\", not diagnoses.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 12)
-            }
+            .padding(.vertical, 7)
         }
     }
 
@@ -588,92 +319,6 @@ struct NewTaskView: View {
             .padding(.top, 14)
             .padding(.bottom, 10)
     }
-
-    private func quickChip(_ label: String, isOn: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label)
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                .foregroundStyle(isOn ? .white : .secondary)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(
-                    isOn ? AnyShapeStyle(teal) : AnyShapeStyle(Color(uiColor: .tertiarySystemFill)),
-                    in: Capsule()
-                )
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func customDateChip(active: Bool, date: Date?, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: "calendar")
-                    .font(.system(size: 11, weight: .semibold))
-                Text(active && date != nil ? date!.formatted(date: .abbreviated, time: .omitted) : "Custom")
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-            }
-            .foregroundStyle(active ? .white : .secondary)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
-            .background(
-                active ? AnyShapeStyle(teal) : AnyShapeStyle(Color(uiColor: .tertiarySystemFill)),
-                in: Capsule()
-            )
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func expandableTimeRow(time: Binding<Date>, isExpanded: Binding<Bool>, label: String) -> some View {
-        VStack(spacing: 0) {
-            Button {
-                withAnimation(.spring(response: 0.28)) { isExpanded.wrappedValue.toggle() }
-            } label: {
-                HStack {
-                    Label(label, systemImage: "clock")
-                        .font(.system(size: 15, weight: .medium, design: .rounded))
-                        .foregroundStyle(.primary)
-                    Spacer()
-                    Text(time.wrappedValue, style: .time)
-                        .font(.system(size: 15, weight: .medium, design: .rounded))
-                        .foregroundStyle(teal)
-                    Image(systemName: isExpanded.wrappedValue ? "chevron.up" : "chevron.down")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 13)
-            }
-            .buttonStyle(.plain)
-
-            if isExpanded.wrappedValue {
-                DatePicker("", selection: time, displayedComponents: [.hourAndMinute])
-                    .labelsHidden()
-                    .datePickerStyle(.wheel)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 6)
-                    .tint(teal)
-            }
-        }
-    }
-
-    private var cardDivider: some View {
-        Divider().padding(.horizontal, 16)
-    }
-
-    private func priorityColor(_ p: TaskPriority) -> Color {
-        switch p {
-        case .low:    return .green
-        case .normal: return teal
-        case .high:   return .orange
-        case .urgent: return .red
-        }
-    }
-
-    // MARK: – Date helpers
-
-    private var today:    Date { Calendar.current.startOfDay(for: Date()) }
-    private var tomorrow: Date { Calendar.current.date(byAdding: .day, value: 1, to: today)! }
 
     // MARK: – Save logic
 
@@ -866,14 +511,224 @@ struct NewTaskView: View {
     }
 }
 
-// MARK: – CardShell
+// MARK: – TaskFormCard
 
-private struct CardShell<Content: View>: View {
+struct TaskFormCard<Content: View>: View {
     @ViewBuilder let content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 0) { content }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(uiColor: .secondarySystemGroupedBackground),
+            .background(CareTheme.card,
                         in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+// MARK: – Shared task editor controls
+
+enum TaskScheduleMode { case once, repeating }
+
+struct TaskModeControl: View {
+    @Binding var mode: TaskScheduleMode
+
+    var body: some View {
+        HStack(spacing: 4) {
+            choice(.once, "One-time", "calendar.badge.checkmark")
+            choice(.repeating, "Repeating", "arrow.clockwise")
+        }
+        .padding(4)
+        .background(CareTheme.card, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func choice(_ value: TaskScheduleMode, _ title: String, _ icon: String) -> some View {
+        Button {
+            mode = value
+        } label: {
+            Label(title, systemImage: icon)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(mode == value ? Color.white : Color.secondary)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(mode == value ? CareTheme.fill : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(mode == value ? .isSelected : [])
+        .accessibilityIdentifier(value == .once ? "task-mode-once-button" : "task-mode-repeating-button")
+    }
+}
+
+struct TaskDueFields: View {
+    @Binding var hasDue: Bool
+    @Binding var day: Date
+    @Binding var time: Date
+
+    var body: some View {
+        TaskFormCard {
+            VStack(spacing: 6) {
+                HStack(spacing: 4) {
+                    choice("No date", selected: !hasDue) { hasDue = false }
+                    choice("Today", selected: hasDue && Calendar.current.isDateInToday(day)) {
+                        day = Calendar.current.startOfDay(for: Date())
+                        hasDue = true
+                    }
+                    choice("Tomorrow", selected: hasDue && Calendar.current.isDateInTomorrow(day)) {
+                        let today = Calendar.current.startOfDay(for: Date())
+                        day = Calendar.current.date(byAdding: .day, value: 1, to: today) ?? today
+                        hasDue = true
+                    }
+                    if !hasDue {
+                        choice("Custom", selected: false) { hasDue = true }
+                    }
+                }
+                if hasDue {
+                    TaskDateTimeRow(label: "Due", day: $day, time: $time)
+                }
+            }
+            .padding(8)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Due date")
+    }
+
+    private func choice(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(selected ? Color.white : CareTheme.accent)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(selected ? CareTheme.fill : CareTheme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+private struct TaskDateTimeRow: View {
+    let label: String
+    @Binding var day: Date
+    @Binding var time: Date
+    var earliest: Date = .distantPast
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                Text(label)
+                Spacer()
+                dayPicker
+                timePicker
+            }
+            VStack(alignment: .leading) {
+                Text(label)
+                dayPicker
+                timePicker
+            }
+        }
+        .font(.subheadline.weight(.medium))
+        .datePickerStyle(.compact)
+        .tint(CareTheme.accent)
+    }
+
+    private var dayPicker: some View {
+        DatePicker("\(label) date", selection: $day, in: earliest..., displayedComponents: .date)
+            .labelsHidden()
+    }
+
+    private var timePicker: some View {
+        DatePicker("\(label) time", selection: $time, displayedComponents: .hourAndMinute)
+            .labelsHidden()
+    }
+}
+
+struct TaskRepeatFields: View {
+    @Binding var frequency: TaskRecurrenceFrequency
+    @Binding var interval: Int
+    @Binding var weekdays: Set<TaskWeekday>
+    @Binding var start: Date
+    @Binding var time: Date
+    @Binding var hasEnd: Bool
+    @Binding var end: Date
+
+    var body: some View {
+        TaskFormCard {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Repeats")
+                    Spacer()
+                    Picker("Frequency", selection: $frequency) {
+                        Text("Daily").tag(TaskRecurrenceFrequency.daily)
+                        Text("Weekly").tag(TaskRecurrenceFrequency.weekly)
+                        Text("Monthly").tag(TaskRecurrenceFrequency.monthly)
+                        Text("Custom").tag(TaskRecurrenceFrequency.custom)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                }
+                if frequency == .weekly {
+                    TaskWeekdayPicker(selection: $weekdays)
+                } else if frequency == .custom {
+                    Stepper("Every \(interval) days", value: $interval, in: 2...90)
+                }
+                Divider()
+                TaskDateTimeRow(label: "Starts", day: $start, time: $time,
+                                earliest: min(start, Calendar.current.startOfDay(for: Date())))
+                Divider()
+                Toggle("End on a date", isOn: $hasEnd)
+                if hasEnd {
+                    DatePicker("Ends", selection: $end, in: start..., displayedComponents: .date)
+                        .datePickerStyle(.compact)
+                }
+            }
+            .font(.subheadline.weight(.medium))
+            .padding(12)
+            .tint(CareTheme.accent)
+        }
+        .onChange(of: start) { day in
+            if end < day { end = day }
+        }
+        .onChange(of: hasEnd) { enabled in
+            if enabled && end < start { end = start }
+        }
+    }
+}
+
+struct TaskExtraFields: View {
+    @Binding var priority: TaskPriority
+    @Binding var notes: String
+    @State private var expanded = false
+
+    var body: some View {
+        TaskFormCard {
+            DisclosureGroup(isExpanded: $expanded) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Picker("Priority", selection: $priority) {
+                        ForEach(TaskPriority.allCases, id: \.self) { value in
+                            Text(value.label).tag(value)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    Divider()
+                    TextField("Notes (optional)", text: $notes, axis: .vertical)
+                        .lineLimit(2...6)
+                    Text("Keep medical details out of shared notes. Use “Doctor appointment” instead of a diagnosis.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 8)
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Label("Priority and notes", systemImage: "flag")
+                        .font(.subheadline.weight(.medium))
+                    if !expanded && (priority != .normal || !notes.isEmpty) {
+                        Text(notes.isEmpty ? priority.label : "\(priority.label) · Notes added")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("task-extra-fields")
+            }
+            .tint(CareTheme.accent)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 3)
+        }
     }
 }

@@ -119,10 +119,13 @@ enum PlannerActions {
                 PlannerSnapshot.Item(id: task.id, title: task.title, receiver: task.recipient?.name,
                     due: task.dueAt, mine: task.assigneeId == user,
                     canComplete: task.capabilities?.canMarkDone == true,
-                    canSnooze: snoozable(task, user, role), receiverID: task.recipientId)
+                    canSnooze: snoozable(task, user, role), receiverID: task.recipientId,
+                    unassigned: task.assigneeId == nil)
             }
-            if role != .recipient {
-                let visits: [Visit] = (try? await APIClient.shared.get("/circles/\(circle)/appointments")) ?? []
+            var visitsAvailable = false
+            if role != .recipient,
+               let visits: [Visit] = try? await APIClient.shared.get("/circles/\(circle)/appointments") {
+                visitsAvailable = true
                 items += visits.filter { $0.circleId == circle && $0.startsAt > Date() }
                     .sorted { $0.startsAt < $1.startsAt }.map { visit in
                         PlannerSnapshot.Item(id: visit.id, title: visit.title,
@@ -133,7 +136,8 @@ enum PlannerActions {
             }
             guard matches(), generation == request else { return }
             PlannerSnapshot.save(PlannerSnapshot(userID: user, circleID: circle, items: items,
-                detailed: UserDefaults.standard.bool(forKey: "widgets.details." + user)))
+                detailed: UserDefaults.standard.bool(forKey: "widgets.details." + user),
+                visitsAvailable: visitsAvailable))
         } catch {
             if generation == request { clear() }
         }

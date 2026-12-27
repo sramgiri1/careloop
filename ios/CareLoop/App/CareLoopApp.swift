@@ -114,6 +114,7 @@ struct CareLoopApp: App {
                 }
             }
             .environmentObject(appState)
+            .tint(CareTheme.accent)
             .onOpenURL { url in
                 guard appState.currentUser != nil || APIClient.shared.hasAccessToken,
                       let link = PlannerLink(url: url) else { return }

@@ -4,15 +4,10 @@ struct TaskRowView: View {
     let task: CareTask
     let onToggle: () -> Void
     let onOpen: () -> Void
-    @Environment(\.colorScheme) private var scheme
 
     private var closed: Bool { task.status == .done || task.status == .skipped }
-    private var accent: Color {
-        scheme == .dark ? Color(red: 0.40, green: 0.89, blue: 0.82) : Color(red: 0.02, green: 0.39, blue: 0.37)
-    }
-    private var warning: Color {
-        scheme == .dark ? Color(red: 1, green: 0.65, blue: 0.56) : Color(red: 0.64, green: 0.17, blue: 0.09)
-    }
+    private let accent = CareTheme.accent
+    private let warning = CareTheme.warning
 
     var body: some View {
         HStack(alignment: .top, spacing: 6) {
@@ -68,7 +63,7 @@ struct TaskRowView: View {
         .padding(.leading, 6)
         .padding(.trailing, 14)
         .padding(.vertical, 4)
-        .background(Color(uiColor: .secondarySystemGroupedBackground),
+        .background(CareTheme.card,
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
