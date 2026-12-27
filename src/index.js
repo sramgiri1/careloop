@@ -18,6 +18,8 @@ import { startScheduler } from "./scheduler/index.js";
 import { assertProductionEnvironment } from "./lib/env.js";
 
 const app = Fastify({
+  // Trust one reverse-proxy hop so req.ip is the client, not the proxy.
+  trustProxy: 1,
   logController: new LogController({ disableRequestLogging: true }),
   logger: { serializers: {
     req: req => ({ method: req.method }),

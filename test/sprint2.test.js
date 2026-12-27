@@ -27,7 +27,8 @@ process.env.APPLE_KEY_ID        = randomUUID();
 process.env.APPLE_PRIVATE_KEY   = randomUUID();
 process.env.PUBLIC_API_BASE_URL = "http://localhost:3000";
 
-import { test, describe, before, after } from "node:test";
+import { test, describe, before, beforeEach, after } from "node:test";
+import { resetRateLimits } from "../src/lib/rate-limit.js";
 import assert from "node:assert/strict";
 
 import { deliverTaskNotification, sendReminderNotifications, sendDailyDigest } from "../src/lib/push.js";
@@ -50,6 +51,10 @@ async function authHeaders(user = { id: "u1", email: "a@t.com", name: "Alice" })
 }
 
 const HDR = await authHeaders();
+
+beforeEach(() => {
+  resetRateLimits();
+});
 
 // ─── mock DB ─────────────────────────────────────────────────────────────────
 function buildDb(seed = {}) {
@@ -2509,6 +2514,7 @@ describe("circle membership management", () => {
       const signup = await app.inject({
         method: "POST",
         url: "/auth/signup",
+        remoteAddress: `203.0.113.${index}`,
         payload: {
           email: `careloop-user-${String(index).padStart(2, "0")}@example.test`,
           name: `CareLoop User ${index}`,
@@ -2731,6 +2737,7 @@ describe("circle membership management", () => {
       const signup = await app.inject({
         method: "POST",
         url: "/auth/signup",
+        remoteAddress: `198.51.100.${Object.keys(signups).length + 1}`,
         payload: {
           email: `${key}@careloop.test`,
           name,

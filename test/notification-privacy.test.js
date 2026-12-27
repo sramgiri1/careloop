@@ -70,3 +70,106 @@ test("a revoked access reminder is canceled without a sent event or escalation",
     else process.env.AUDIT_REFERENCE_KEY = priorKey;
   }
 });
+
+test("private and balanced previews redact task titles and names from push alerts", async () => {
+  const { taskPushPayload } = await import("../src/lib/push.js");
+  const secret = "synthetic-care-detail-" + randomUUID();
+  const task = {
+    id: "task-1",
+    circleId: "circle-1",
+    recipientId: "receiver-1",
+    title: secret,
+    assigneeId: "member-1",
+    dueAt: new Date().toISOString(),
+  };
+  for (const mode of ["private", "balanced"]) {
+    const user = { id: "member-1", notificationPreview: mode };
+    const payload = taskPushPayload(user, user.id, task, "assignment");
+    const serialized = JSON.stringify(payload.aps.alert);
+    assert.ok(!serialized.includes(secret), `${mode} alert must not include the task title`);
+    assert.equal(payload.aps.alert.body, "Open CareLoop to review an update.");
+    assert.notEqual(payload.aps.category, "CARE_DUE");
+    assert.notEqual(payload.aps.category, "CARE_TASK");
+  }
+  const detailed = taskPushPayload(
+    { id: "member-1", notificationPreview: "detailed" },
+    "member-1",
+    task,
+    "assignment",
+  );
+  assert.ok(JSON.stringify(detailed.aps.alert).includes(secret));
+  assert.equal(detailed.aps.category, "CARE_DUE");
+});
+
+test("email fallback never includes task titles even when preview is detailed", async () => {
+  const prior = { ...process.env };
+  process.env.RESEND_API_KEY = randomUUID();
+  process.env.AUDIT_REFERENCE_KEY = randomUUID();
+  const secret = "email-secret-" + randomUUID();
+  const sent = [];
+  const fetchMock = async (_, options) => {
+    sent.push(JSON.parse(options.body));
+    return Response.json({ id: randomUUID() });
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = fetchMock;
+  try {
+    const user = {
+      id: "member",
+      email: "synthetic@example.invalid",
+      name: secret,
+      notificationPreview: "detailed",
+      pushToken: null,
+    };
+    const task = { id: "t", circleId: "c", recipientId: "r", title: secret, assigneeId: user.id };
+    const db = {
+      user: { findUnique: async () => user },
+      circleMember: { findUnique: async () => ({ role: "ADMIN", circleId: "c" }) },
+      careRecipient: { findFirst: async () => ({ id: "r", circleId: "c" }) },
+      auditEntry: { create: async () => {} },
+    };
+    const result = await deliverTaskNotification({ db, task, userId: user.id, type: "assignment" });
+    assert.equal(result.delivered, true);
+    assert.equal(result.channel, "EMAIL");
+    assert.equal(sent.length, 1);
+    assert.ok(!JSON.stringify(sent[0]).includes(secret));
+    assert.equal(sent[0].subject, "CareLoop update");
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const key of ["RESEND_API_KEY", "AUDIT_REFERENCE_KEY"]) {
+      if (prior[key] === undefined) delete process.env[key];
+      else process.env[key] = prior[key];
+    }
+  }
+});
+
+test("deletion-requested accounts suppress notifications without leaking details", async () => {
+  process.env.AUDIT_REFERENCE_KEY = process.env.AUDIT_REFERENCE_KEY || randomUUID();
+  const secret = "deleted-user-" + randomUUID();
+  const audit = [];
+  const db = {
+    user: { findUnique: async () => ({ id: "u", deletionRequestedAt: new Date(), name: secret }) },
+    auditEntry: { create: async ({ data }) => audit.push(data) },
+  };
+  const task = { id: "t", circleId: "c", title: secret };
+  const result = await deliverTaskNotification({ db, task, userId: "u", type: "assignment" });
+  assert.equal(result.delivered, false);
+  assert.equal(result.reason, "user_not_found");
+  assert.equal(audit.length, 0);
+  assert.ok(!JSON.stringify(result).includes(secret));
+});
+
+test("password and deletion markers are not returned on a sanitized account", async () => {
+  const { sanitizeUser } = await import("../src/lib/auth.js");
+  const secret = "hash-" + randomUUID();
+  const safe = sanitizeUser({
+    id: "u",
+    email: "synthetic@example.invalid",
+    passwordHash: secret,
+    deletionRequestedAt: new Date(),
+    name: "Synthetic",
+  });
+  assert.equal(safe.passwordHash, undefined);
+  assert.equal(safe.deletionRequestedAt, undefined);
+  assert.ok(!JSON.stringify(safe).includes(secret));
+});
