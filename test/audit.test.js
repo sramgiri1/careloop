@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { ACTIVE_TERMS_VERSION, termsDigest, termsAcceptanceFromPayload } from "../src/lib/legal.js";
 import { auditedClient, alias, expireEvidence, installAudit, recoverRevocations } from "../src/lib/audit.js";
+import { review } from "../src/lib/audit-review.js";
 import { resolveTarget } from "../src/lib/deletion.js";
 
 process.env.AUTH_TOKEN_SECRET = randomUUID() + randomUUID();
@@ -27,11 +28,11 @@ if (process.env.NODE_ENV === "test" && process.env.RUN_PLANNER_DB_TESTS === "1")
     const proxy = auditedClient(raw);
     const app = Fastify();
     const circleId = randomUUID(), email = randomUUID()+"@example.invalid";
-    const helper = randomUUID(), name = "Synthetic-"+randomUUID();
+    const receiverUserId = randomUUID(), helper = randomUUID(), name = "Synthetic-"+randomUUID();
     t.after(async () => {
       await app.close();
       await raw.careCircle.deleteMany({ where: { id:circleId } });
-      await raw.user.deleteMany({ where: { OR: [{email},{id:helper}] } });
+      await raw.user.deleteMany({ where: { OR: [{email},{id:helper},{id:receiverUserId}] } });
       await raw.$disconnect();
     });
     app.decorate("db",proxy);
@@ -62,7 +63,10 @@ if (process.env.NODE_ENV === "test" && process.env.RUN_PLANNER_DB_TESTS === "1")
       {userId:id,role:"ADMIN"},{userId:helper,role:"MEMBER"},
     ]}}});
     const member = await raw.circleMember.findFirstOrThrow({ where:{circleId,userId:helper} });
-    const receiver = await raw.careRecipient.create({ data:{circleId,name,activationStatus:"PROXY_ACTIVE"} });
+    const receiverUser = await raw.user.create({data:{id:receiverUserId,name,email:receiverUserId+"@example.invalid"}});
+    const receiverToken = await issueAccessToken(receiverUser);
+    await raw.circleMember.create({data:{circleId,userId:receiverUserId,role:"RECIPIENT"}});
+    const receiver = await raw.careRecipient.create({ data:{circleId,name,receiverUserId,activationStatus:"ACTIVE"} });
     const path = "/circles/"+circleId+"/members/"+member.id+"/recipient-access/"+receiver.id;
     await call("PUT",path,{},403,otherToken);
     await assert.rejects(proxy.$transaction(async tx => {
@@ -78,6 +82,16 @@ if (process.env.NODE_ENV === "test" && process.env.RUN_PLANNER_DB_TESTS === "1")
     assert.equal(await raw.event.count({ where:{circleId,type:"RECIPIENT_ACCESS_GRANTED"} }),2);
     assert.equal(await raw.event.count({ where:{circleId,type:"RECIPIENT_ACCESS_REVOKED"} }),1);
     await call("GET","/circles/"+circleId+"/events",undefined,200);
+    const sharing = {recipientId:receiver.id,paused:true};
+    await call("POST","/privacy/sharing",sharing,404,otherToken);
+    const list = () => call("GET","/privacy/sharing",undefined,200,receiverToken);
+    assert.equal((await list())[0].caregivers.length,1);
+    await call("POST","/privacy/sharing",sharing,200,receiverToken);
+    await call("PUT",path,{},403);
+    assert.equal((await list())[0].caregivers.length,0);
+    await call("POST","/privacy/sharing",{...sharing,paused:false},200,receiverToken);
+    assert.equal((await list())[0].caregivers.length,0);
+    await call("PUT",path,{},200);
     // Simulate a database refusing access evidence. Revoke into the recovery
     // queue, fail a new grant closed, then reconcile exactly once.
     const constraint = "audit_fault_" + randomUUID().replaceAll("-","");
@@ -98,7 +112,7 @@ if (process.env.NODE_ENV === "test" && process.env.RUN_PLANNER_DB_TESTS === "1")
     assert.equal(await raw.auditRecovery.count({ where:{circleRef:scope} }),0);
     await call("DELETE","/circles/"+circleId,undefined,204);
     const rows = await raw.auditEntry.findMany({ where:{circleRef: alias("careCircle",circleId)} });
-    assert.equal(rows.filter(e => e.action.startsWith("careRecipientAccess.")).length,4);
+    assert.equal(rows.filter(e => e.action.startsWith("careRecipientAccess.")).length,5);
     assert.ok(rows.some(e => e.actorRef===own && e.facts.active===false && e.facts.before.active===true && e.actorRole==="ADMIN"));
     assert.ok(rows.some(e => e.outcome==="denied" && e.actorRef===alias("user",helper)));
     assert.ok(rows.some(e => e.category==="read" && e.actorRef===own));
@@ -113,6 +127,13 @@ if (process.env.NODE_ENV === "test" && process.env.RUN_PLANNER_DB_TESTS === "1")
     await call("GET","/users/me",undefined,401);
     await call("POST","/auth/login",{email,password:signup.password},403);
     assert.equal(ticket.status,"PENDING");
+    await assert.rejects(review(raw,"TRACE","",sample.requestId),/Case/);
+    const pending = await review(raw,"DELETION_QUEUE","test-ticket");
+    assert.ok(pending.some(item => item.id === ticket.receipt));
+    assert.ok(pending.every(item => !Object.hasOwn(item,"accountId")));
+    const trace = await review(raw,"TRACE","test-ticket",sample.requestId);
+    assert.ok(trace.length > 0);
+    assert.ok(await raw.auditEntry.count({where:{action:"audit.review",objectRef:alias("request",sample.requestId)}}));
     const resolve = target => resolveTarget(raw,ticket.receipt,target,"test-operator","test-reference",730);
     await assert.rejects(resolve("RESPONSE"),/still pending/);
     for (const target of ["DATABASE","PROCESSORS","BACKUPS","RESPONSE"]) await resolve(target);

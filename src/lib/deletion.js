@@ -31,6 +31,9 @@ export async function requestDeletion(db, id, authVersion) {
     } });
     await tx.passwordResetCode.deleteMany({ where: { userId: id } });
     await tx.invitation.deleteMany({ where: { OR: [{ email: user.email }, { invitedById: id }, { acceptedById: id }] } });
+    await tx.careRecipient.updateMany({
+      where:{receiverUserId:id}, data:{caregiverSharingPaused:true},
+    });
     await tx.careRecipientAccess.updateMany({
       where: { revokedAt: null, OR: [
         { memberId: { in: memberships.map(m => m.id) } },

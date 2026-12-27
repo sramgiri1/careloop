@@ -33,7 +33,7 @@
     "test:ios": "bash scripts/careloop-ios-test-runner.sh ios",
     "test:ios:ui": "bash scripts/careloop-ios-test-runner.sh ios:ui",
     "test:ios:api": "bash scripts/careloop-ios-test-runner.sh ios:api",
-    "test": "node --test test/*.test.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js",
     "test:smoke": "node --test test/sprint2.test.js",
     "test:watch": "node --test --watch test/*.test.js"
   },

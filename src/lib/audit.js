@@ -19,7 +19,7 @@ const references = {
   taskId:"task", eventId:"careEvent", grantedById:"user", helperId:"user", ownerId:"user",
   proxyAuthorizedById:"user", receiverUserId:"user", consentAttestedById:"user",
 };
-const flags = ["status","activationStatus","role","notificationPreview","notifDigest",
+const flags = ["caregiverSharingPaused","status","activationStatus","role","notificationPreview","notifDigest",
   "notifAssignments","notifEscalations","uncovered","provider"];
 
 export function alias(kind, id) {
@@ -122,7 +122,9 @@ export function installAudit(app, db) {
   app.decorate("recoverRevoke", (...args) => revokeWithRecovery(db, ...args));
   app.addHook("onRequest", (req, reply, next) => {
     reply.header("Cache-Control","private, no-store");
-    context.run({ req, id: randomUUID() }, next);
+    const id = randomUUID();
+    reply.header("X-Request-Id", id);
+    context.run({ req, id }, next);
   });
   app.addHook("preHandler", async req => {
     const scope = context.getStore();

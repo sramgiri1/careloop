@@ -23,7 +23,7 @@ async function claimReminder(db, { id, fromStatus, toStatus }) {
 
 function deliveryFailed(delivery) {
   if (delivery.delivered || delivery.simulated) return false;
-  return delivery.reason !== "notifications_disabled_by_user";
+  return !["notifications_disabled_by_user", "access_removed"].includes(delivery.reason);
 }
 
 function deliverySummary(deliveries) {
@@ -37,7 +37,7 @@ function deliverySummary(deliveries) {
     if (delivery.channel) channels.add(delivery.channel);
     if (delivery.delivered) deliveredCount += 1;
     if (delivery.simulated) simulatedCount += 1;
-    if (delivery.reason === "notifications_disabled_by_user") blockedCount += 1;
+    if (["notifications_disabled_by_user", "access_removed"].includes(delivery.reason)) blockedCount += 1;
     if (deliveryFailed(delivery)) failedCount += 1;
   }
 

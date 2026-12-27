@@ -32,3 +32,18 @@ The service schedules recovery every five minutes and expiry daily at 03:17 serv
 ## Test evidence
 
 Use the integrated planner CI job with a disposable PostgreSQL database and RUN_PLANNER_DB_TESTS=1. The audit fixture simulates an evidence failure in its own synthetic circle. Do not point it at an existing deployment. Verify agreement text, rejected stale versions, access retries, recovery, absence of sensitive strings, immutable receipts, account isolation, partial deletion, expiry and restore behavior on each release. A successful test run alone cannot verify deployed database permissions, provider actions or legal applicability.
+
+## Restricted review commands
+
+Use an individual, authorized database session on a private terminal. Supply the approved ticket reference as PRIVACY_EVIDENCE_REF. Use the same audit reference key as the API. The queue shows the oldest 100 pending receipts and their unresolved targets. A trace requires a single request UUID and returns up to 100 entries. If review logging fails the command returns no data. Keep independent database activity logging enabled for access outside the commands.
+
+    node scripts/review-audit.js DELETION_QUEUE
+    node scripts/review-audit.js TRACE REQUEST_UUID
+
+## Care receiver controls
+
+A linked receiver can inspect caregiver names and pause direct grants under Privacy & Account. Pausing revokes existing caregiver grants in a single transaction. Resuming allows an organizer to issue new grants. It never restores old ones. Organizer access remains and the UI says so. Recheck role and grant at dispatch for queued task notifications. Already delivered notifications and offline widget snapshots cannot be recalled remotely. A pause is limited to these direct grants. It is not a general privacy withdrawal request or a substitute for processing consent.
+
+## Validation environment
+
+Run the database suites sequentially against an isolated PostgreSQL database. The failure test temporarily adds a constraint scoped to a synthetic circle. Running unrelated serializable transactions against the same tables during that test can cause serialization failures. Concurrent request tests inside a suite still run concurrently.

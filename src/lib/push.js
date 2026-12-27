@@ -1,3 +1,5 @@
+import { alias, record } from "./audit.js";
+import { canViewTask } from "./access.js";
 import crypto from "crypto";
 import http2 from "node:http2";
 import { Resend } from "resend";
@@ -185,12 +187,44 @@ export function taskPushPayload(user, userId, task, type, extra) {
   };
 }
 
-export async function deliverTaskNotification({ db, userId, task, type, extra }) {
+async function visibleAtDispatch(db, userId, task) {
+  const member = await db.circleMember.findUnique({
+    where:{userId_circleId:{userId,circleId:task.circleId}},
+  });
+  if (!member) return false;
+  if (!task.recipientId) return member.role === "ADMIN" || task.assigneeId === userId;
+  const receiver = await db.careRecipient.findFirst({
+    where:{id:task.recipientId,circleId:task.circleId},
+  });
+  if (!receiver) return false;
+  const [accessGrant] = member.role === "MEMBER" ? await db.careRecipientAccess.findMany({
+    where:{memberId:member.id,recipientId:receiver.id,revokedAt:null},
+  }) : [];
+  return canViewTask({member,userId,task,receiver,accessGrant});
+}
+
+export async function deliverTaskNotification(args) {
+  const {db, userId, task} = args;
   const user = await db.user.findUnique({ where: { id: userId } });
   if (!user || user.deletionRequestedAt) {
     return { delivered: false, channel: "NONE", reason: "user_not_found" };
   }
+  const attempt = crypto.randomUUID();
+  const scope = { circle:task.circleId, objectRef:alias("task",task.id) };
+  const facts = { attempt, recipient:alias("user",userId) };
+  if (!task.circleId || !await visibleAtDispatch(db,userId,task)) {
+    if (db.auditEntry) await record(db,"notification.suppressed","delivery",facts,{...scope,outcome:"denied"});
+    return { delivered:false, channel:"NONE", reason:"access_removed" };
+  }
+  if (db.auditEntry) await record(db,"notification.attempt","delivery",facts,scope);
+  const result = await dispatch(args, user);
+  const outcome = result.simulated ? "simulated" : result.delivered ? "provider_accepted" :
+    result.channel === "NONE" ? "suppressed" : "failed";
+  if (db.auditEntry) await record(db,"notification.result","delivery",{...facts,channel:result.channel},{...scope,outcome});
+  return result;
+}
 
+async function dispatch({ userId, task, type, extra }, user) {
   // "recipientReminder" is a time-based care reminder sent to the recipient — treated as an
   // assignment-type notification so it respects the recipient's notifAssignments preference.
   const isAssignmentType = type === "assignment" || type === "recipientAssignment" ||

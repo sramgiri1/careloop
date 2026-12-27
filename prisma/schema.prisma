@@ -118,6 +118,7 @@ model Invitation {
 }
 
 model CareRecipient {
+  caregiverSharingPaused Boolean @default(false)
   careEvents CareEvent[]
   id                       String                        @id @default(cuid())
   name                     String

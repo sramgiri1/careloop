@@ -1392,11 +1392,19 @@ describe("auth routes", () => {
 // push.js — deliverTaskNotification
 // ═══════════════════════════════════════════════════════════════════════════════
 
+function deliveryFixture(seed = {}) {
+  return buildDb({
+    circles: [{ id: "c1", recipientName: "Fixture" }],
+    members: (seed.users ?? []).map(user => ({ id: "m"+user.id, userId: user.id, role: "ADMIN", circleId: "c1" })),
+    ...seed,
+  });
+}
+
 describe("deliverTaskNotification", () => {
-  const task = { id: "t1", title: "Give meds", circle: { name: "Smith Family" } };
+  const task = { id: "t1", title: "Give meds", circleId: "c1", recipientId: "cr1", circle: { name: "Smith Family" } };
 
   test("returns NONE — user not found", async () => {
-    const db = buildDb();
+    const db = deliveryFixture();
     const r = await deliverTaskNotification({ db, userId: "ghost", task, type: "reminder" });
     assert.equal(r.delivered, false);
     assert.equal(r.channel, "NONE");
@@ -1404,14 +1412,14 @@ describe("deliverTaskNotification", () => {
   });
 
   test("returns NONE — user has no push token and no email", async () => {
-    const db = buildDb({ users: [{ id: "u1", name: "A", email: null, pushToken: null }] });
+    const db = deliveryFixture({ users: [{ id: "u1", name: "A", email: null, pushToken: null }] });
     const r = await deliverTaskNotification({ db, userId: "u1", task, type: "reminder" });
     assert.equal(r.delivered, false);
     assert.equal(r.channel, "NONE");
   });
 
   test("simulates PUSH — user has push token, APNs not configured", async () => {
-    const db = buildDb({ users: [{ id: "u1", name: "A", email: "a@t.com", pushToken: randomUUID() }] });
+    const db = deliveryFixture({ users: [{ id: "u1", name: "A", email: "a@t.com", pushToken: randomUUID() }] });
     const r = await deliverTaskNotification({ db, userId: "u1", task, type: "reminder" });
     assert.equal(r.simulated, true);
     assert.equal(r.channel, "PUSH");
@@ -1419,7 +1427,7 @@ describe("deliverTaskNotification", () => {
   });
 
   test("simulates EMAIL fallback — no push token, RESEND not configured", async () => {
-    const db = buildDb({ users: [{ id: "u1", name: "A", email: "a@t.com", pushToken: null }] });
+    const db = deliveryFixture({ users: [{ id: "u1", name: "A", email: "a@t.com", pushToken: null }] });
     const r = await deliverTaskNotification({ db, userId: "u1", task, type: "reminder" });
     assert.equal(r.delivered, true);
     assert.equal(r.simulated, true);
@@ -1427,21 +1435,21 @@ describe("deliverTaskNotification", () => {
   });
 
   test("uses escalation content type without crashing", async () => {
-    const db = buildDb({ users: [{ id: "u1", name: "A", email: null, pushToken: "tok" }] });
+    const db = deliveryFixture({ users: [{ id: "u1", name: "A", email: null, pushToken: "tok" }] });
     const r = await deliverTaskNotification({ db, userId: "u1", task, type: "escalation" });
     assert.equal(r.channel, "PUSH");
     assert.equal(r.simulated, true);
   });
 
   test("uses assignment content type without crashing", async () => {
-    const db = buildDb({ users: [{ id: "u1", name: "A", email: null, pushToken: "tok" }] });
+    const db = deliveryFixture({ users: [{ id: "u1", name: "A", email: null, pushToken: "tok" }] });
     const r = await deliverTaskNotification({ db, userId: "u1", task, type: "assignment" });
     assert.equal(r.channel, "PUSH");
     assert.equal(r.simulated, true);
   });
 
   test("respects task assignment and escalation notification preferences", async () => {
-    const db = buildDb({
+    const db = deliveryFixture({
       users: [{
         id: "u1",
         name: "A",
@@ -3329,7 +3337,7 @@ describe("sendReminderNotifications", () => {
   const task = { id: "t1", title: "Meds", circleId: "c1", recipientId: "cr1", circle: { id: "c1", name: "Circle" } };
 
   test("delivers to all user IDs and returns one result per user", async () => {
-    const db = buildDb({
+    const db = deliveryFixture({
       users: [
         { id: "u1", name: "Alice", email: "a@t.com", pushToken: null },
         { id: "u2", name: "Bob",   email: "b@t.com", pushToken: null },
@@ -3340,21 +3348,35 @@ describe("sendReminderNotifications", () => {
     assert.ok(results.every((r) => r.simulated === true), "all simulated (no RESEND key)");
   });
 
+  test("a queued reminder is suppressed after the caregiver loses access", async () => {
+    const db = deliveryFixture({
+      users: [{ id:"u1", name:"Fixture", pushToken:randomUUID() }],
+      members: [{ id:"m1", userId:"u1", role:"MEMBER", circleId:"c1" }],
+      recipientAccesses: [{ memberId:"m1", recipientId:"cr1", revokedAt:new Date() }],
+    });
+    const [blocked] = await sendReminderNotifications({ db, task:{ ...task, assigneeId:"u1" }, type:"reminder", userIds:["u1"] });
+    assert.equal(blocked.reason, "access_removed");
+    assert.equal(blocked.payload, undefined);
+    db._s.recipientAccesses[0].revokedAt = null;
+    const [permitted] = await sendReminderNotifications({ db, task:{ ...task, assigneeId:"u1" }, type:"reminder", userIds:["u1"] });
+    assert.equal(permitted.channel, "PUSH");
+  });
+
   test("handles empty userIds array", async () => {
-    const db = buildDb();
+    const db = deliveryFixture();
     const results = await sendReminderNotifications({ db, task, type: "reminder", userIds: [] });
     assert.equal(results.length, 0);
   });
 
   test("returns NONE for users with no contact info", async () => {
-    const db = buildDb({ users: [{ id: "u1", name: "Ghost", email: null, pushToken: null }] });
+    const db = deliveryFixture({ users: [{ id: "u1", name: "Ghost", email: null, pushToken: null }] });
     const results = await sendReminderNotifications({ db, task, type: "reminder", userIds: ["u1"] });
     assert.equal(results[0].channel, "NONE");
     assert.equal(results[0].delivered, false);
   });
 
   test("push reminder payload includes task, circle, and care receiver ids for deep links", async () => {
-    const db = buildDb({ users: [{ id: "u1", name: "Alice", email: "a@t.com", pushToken: "device-token" }] });
+    const db = deliveryFixture({ users: [{ id: "u1", name: "Alice", email: "a@t.com", pushToken: "device-token" }] });
     const results = await sendReminderNotifications({ db, task, type: "reminder", userIds: ["u1"] });
     assert.equal(results[0].channel, "PUSH");
     assert.equal(results[0].simulated, true);

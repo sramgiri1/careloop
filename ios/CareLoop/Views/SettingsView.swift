@@ -322,6 +322,14 @@ private struct ProfileFile: FileDocument {
 struct AccountPrivacyView: View {
     let user: CareUser
     @EnvironmentObject private var appState: AppState
+    @State private var sharing: [Sharing] = []
+    @State private var change: Sharing?
+    private struct Sharing: Decodable, Identifiable {
+        let id, circle: String
+        let paused: Bool
+        let caregivers: [String]
+    }
+    private struct SharingResult: Decodable { let paused: Bool }
     @State private var history: [Receipt] = []
     @State private var loaded = false
     @State private var reviewing = false
@@ -353,6 +361,19 @@ struct AccountPrivacyView: View {
 
     var body: some View {
         List {
+            ForEach(sharing) { entry in
+                Section {
+                    Text(entry.circle).font(.headline)
+                    Text(entry.caregivers.isEmpty ? "No active caregiver grants" : entry.caregivers.joined(separator: ", "))
+                    Button(entry.paused ? "Allow new caregiver grants" : "Pause caregiver access") {
+                        change = entry
+                    }
+                } header: {
+                    Text("Access to my care profile")
+                } footer: {
+                    Text("Pausing removes current caregiver grants and blocks new ones. Organizers keep access. Allowing grants again does not restore anyone’s access.")
+                }
+            }
             Section("Agreements") {
                 Button("Review Terms & Conditions") { reviewing = true }
                 ForEach(history, id: \.version) { receipt in
@@ -390,6 +411,16 @@ struct AccountPrivacyView: View {
                 Task { await accept() }
             }
         }
+        .confirmationDialog("Change caregiver access?", isPresented: Binding(
+            get: { change != nil }, set: { if !$0 { change = nil } }
+        ), presenting: change) { entry in
+            Button(entry.paused ? "Allow new grants" : "Remove caregiver grants") {
+                Task { await updateSharing(entry) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { entry in
+            Text("This applies to \(entry.circle). Organizer access stays unchanged.")
+        }
         .alert("Delete your CareLoop account?", isPresented: $confirming) {
             Button("Cancel", role: .cancel) {}
             Button("Request deletion", role: .destructive) { Task { await requestDeletion() } }
@@ -407,6 +438,20 @@ struct AccountPrivacyView: View {
         do {
             history = try await APIClient.shared.get("/privacy/agreements")
             loaded = true
+            sharing = try await APIClient.shared.get("/privacy/sharing")
+        } catch { message = error.localizedDescription }
+    }
+
+    @MainActor private func updateSharing(_ entry: Sharing) async {
+        guard !busy, appState.currentUser?.id == user.id else { return }
+        busy = true
+        message = nil
+        defer { busy = false }
+        do {
+            let _: SharingResult = try await APIClient.shared.postAny("/privacy/sharing", body: [
+                "recipientId": entry.id, "paused": !entry.paused
+            ])
+            await refresh()
         } catch { message = error.localizedDescription }
     }
 

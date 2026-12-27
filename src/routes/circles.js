@@ -1538,23 +1538,26 @@ export default async function circles(app) {
     });
     if (!recipient) return reply.code(404).send({ error: "Care receiver not found" });
 
-    const [existingGrant] = await db.careRecipientAccess.findMany({
-      where: { memberId: caregiver.id, recipientId: recipient.id },
-    });
-    const caregiverLimit = maxCaregiversForReceiver(recipient.entitlement);
-    if (caregiverLimit !== null && (!existingGrant || existingGrant.revokedAt)) {
-      const activeGrantCount = await db.careRecipientAccess.count({
-        where: { recipientId: recipient.id, revokedAt: null },
+    const result = await db.$transaction(async tx => {
+      const current = await tx.careRecipient.findFirst({
+        where:{id:recipient.id,circleId:req.params.id}, include:{entitlement:true},
       });
-      if (activeGrantCount >= caregiverLimit) {
-        return reply.code(402).send({
-          error: "Upgrade this care receiver to unlock more caregiver access",
-          recipientId: recipient.id,
-        });
+      const admin = await tx.circleMember.findUnique({where:{userId_circleId:{
+        userId:authenticatedUserId,circleId:req.params.id,
+      }}});
+      const target = await tx.circleMember.findUnique({where:{id:caregiver.id}});
+      if (!current || admin?.role !== "ADMIN" || target?.role !== "MEMBER" ||
+          target.circleId !== req.params.id || current.caregiverSharingPaused) {
+        return {blocked:true};
       }
-    }
-    if (existingGrant && !existingGrant.revokedAt) return existingGrant;
-    return db.$transaction(async tx => {
+      const [existingGrant] = await tx.careRecipientAccess.findMany({
+        where:{memberId:caregiver.id,recipientId:recipient.id},
+      });
+      if (existingGrant && !existingGrant.revokedAt) return existingGrant;
+      const limit = maxCaregiversForReceiver(current.entitlement);
+      if (limit !== null && await tx.careRecipientAccess.count({
+        where:{recipientId:recipient.id,revokedAt:null},
+      }) >= limit) return {limitReached:true};
       const grant = existingGrant
         ? await tx.careRecipientAccess.update({
             where: { id: existingGrant.id, revokedAt: existingGrant.revokedAt },
@@ -1572,6 +1575,11 @@ export default async function circles(app) {
       } });
       return grant;
     }, { isolationLevel: "Serializable" });
+    if (result.blocked) return reply.code(403).send({error:"Access is unavailable or sharing is paused."});
+    if (result.limitReached) return reply.code(402).send({
+      error:"Upgrade this care receiver to unlock more caregiver access", recipientId:recipient.id,
+    });
+    return result;
   });
 
   // DELETE /circles/:id/members/:memberId/recipient-access/:recipientId — admin only

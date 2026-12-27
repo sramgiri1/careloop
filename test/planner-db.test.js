@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 if (process.env.NODE_ENV === 'test' && process.env.RUN_PLANNER_DB_TESTS === '1') {
+  process.env.AUDIT_REFERENCE_KEY = randomUUID();
   test('PostgreSQL: private briefing, review integrity and independent appointment lifetime', async t => {
     const { PrismaClient } = await import('@prisma/client');
     const { default: Fastify } = await import('fastify');

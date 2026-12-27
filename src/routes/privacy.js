@@ -28,6 +28,46 @@ export default async function privacy(app) {
     });
   });
 
+  // Only the linked receiver may pause direct caregiver grants. This does not
+  // change organizer authority or imply consent for any other processing.
+  app.get("/privacy/sharing", async req => {
+    const rows = await db.careRecipient.findMany({
+      where:{ receiverUserId:req.userId }, select:{
+        id:true, caregiverSharingPaused:true, circle:{select:{name:true}},
+        accessGrants:{where:{revokedAt:null},select:{member:{select:{user:{select:{name:true}}}}}},
+      },
+    });
+    return rows.map(row => ({
+      id:row.id, circle:row.circle.name, paused:row.caregiverSharingPaused,
+      caregivers:row.accessGrants.map(g => g.member.user.name),
+    }));
+  });
+
+  app.post("/privacy/sharing", async (req, reply) => {
+    const { recipientId, paused } = req.body ?? {};
+    if (typeof recipientId !== "string" || typeof paused !== "boolean") {
+      return reply.code(400).send({error:"Choose a receiver and sharing setting."});
+    }
+    const result = await db.$transaction(async tx => {
+      const profile = await tx.careRecipient.findFirst({
+        where:{id:recipientId, receiverUserId:req.userId},
+      });
+      if (!profile) return null;
+      if (paused === profile.caregiverSharingPaused) return {paused};
+      await tx.careRecipient.update({
+        where:{id:profile.id,receiverUserId:req.userId},data:{caregiverSharingPaused:paused},
+      });
+      if (paused) {
+        const grants = await tx.careRecipientAccess.findMany({where:{recipientId,revokedAt:null}});
+        for (const grant of grants) {
+          await tx.careRecipientAccess.update({where:{id:grant.id,revokedAt:null},data:{revokedAt:new Date()}});
+        }
+      }
+      return {paused};
+    },{isolationLevel:"Serializable"});
+    return result ?? reply.code(404).send({error:"Receiver unavailable."});
+  });
+
   // Export only the authenticated person's own entries, never another member's
   // profile, invitation, comment, audit entry, password hash or device token.
   app.post("/privacy/export", async (req, reply) => {
