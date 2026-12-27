@@ -1,6 +1,8 @@
 # CareLoop Implementation Kanban
 
-**Last updated:** 2026-05-28
+**Updated December 27, 2026** · **Release on hold**
+
+Start with the [current agent handoff](AGENT_HANDOFF.md) for the integrated planner, validated commit, open checks and five independent assignments. The phase inventory below predates the integrated planner. Verify each older card against the existing app before starting work.
 
 This board tracks CareLoop app work only. It mirrors the PRD implementation phases and must be updated whenever a subphase moves state.
 
@@ -16,7 +18,7 @@ A card can move to `Done` only when all of these are true:
 
 ## In Progress
 
-No CareLoop implementation card is actively in progress. Phase K1, K2A, K2B, K3A Railway/API deployment hardening, K3B local release-config cleanup, H3C terms acceptance, and J2A reminder/escalation atomic claim are complete. J2B-J5 can continue locally, while H4/H5 and F5 remain blocked on external Apple/App Store/physical-device setup.
+**J4 · Partially implemented, verification open.** Versioned agreement receipts, audit records, sharing pause, limited export and a deletion request workflow are in the integrated app. Release still depends on security review, deletion and recovery evidence, device checks and policy approval. Assign work through the [handoff](AGENT_HANDOFF.md). No agent is assigned by this entry.
 
 ## Ready
 
@@ -33,7 +35,6 @@ No CareLoop implementation card is actively in progress. Phase K1, K2A, K2B, K3A
 | I6 | Calendar export and Apple ecosystem integrations. | Calendar/Reminders export, deep links, APNs/device validation. | Simulator deep-link tests plus physical-device validation. | Optional after care calendar stabilizes. | Planned |
 | J2B | Scheduler review for digest, archive, and recurrence jobs. | Digest, archive, and recurring occurrence jobs. | Backend idempotent duplicate-worker tests and recurrence duplicate prevention tests. | No demo change unless job state appears in seeded history. | Planned |
 | J3 | Postgres load testing and query-plan baselines. | Large seed profiles, Prisma query paths, index coverage. | Load-shape scripts and query-plan assertions for high-cardinality reads. | No direct demo change. | Planned |
-| J4 | PII retention, export/delete, and encryption review. | Event/invite/comment/reminder retention, export/delete routes, security checks. | PII redaction, export/delete, and scoped-access regressions. | Adds trust/privacy talking points after implemented. | Planned |
 | J5 | Observability and performance budgets. | API timing/error/job-lag telemetry without private care details. | Telemetry contract tests and local performance smoke checks. | No direct demo change. | Planned |
 | K3 | Standalone CI and release gates. | CI config, secret placeholders, Prisma validation, Xcode build jobs. | First CI run must pass without Nexus workspace files. | No direct demo change. | Planned |
 | K4 | Nexus archive/read-only integration. | Nexus references only, no app source mutation. | Nexus checks must not require CareLoop app source writes. | No direct demo change. | Planned |

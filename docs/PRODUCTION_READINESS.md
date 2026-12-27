@@ -2,12 +2,16 @@
 
 This document tracks the concrete path from local app readiness to production launch. Medication-specific product work remains on hold until product, legal, and liability approval.
 
-## Current State
+## Release on hold · December 27, 2026
+
+Use the [agent handoff](AGENT_HANDOFF.md) for current CI evidence, responsibilities and open release gates. The [audit runbook](AUDIT_OPERATIONS.md) and [security register](CARELOOP_SECURITY.md) define the required operational checks. Work in the existing integrated planner.
+
+## Existing infrastructure
 
 - Backend, iOS app, tests, demo data, and release hygiene checks can run from CareLoop-local scripts.
 - Standalone export tooling exists for creating a clean app-only repo/folder.
 - Standalone repository exists and has been pushed to GitHub.
-- Supabase production migrations have been applied successfully with `sslmode=require`.
+- Earlier Supabase migration work was reported complete. The new planner audit and sharing migrations have only been verified here against disposable PostgreSQL.
 - Railway config-as-code is present for Railpack, `npm start`, `/health`, restart policy, and the Railway-provided `PORT`.
 - Production env validation is available via `npm run check:production-env -- --env-file .env.prod` and fails without printing secret values.
 - iOS API configuration is build-setting driven: Debug uses the local API, Release no longer hardcodes localhost, and the shared `API_KEY` has been removed from the app plist.
@@ -21,8 +25,7 @@ This document tracks the concrete path from local app readiness to production la
    - Dry-run check: `npm run check:standalone-export`
    - Excludes `.env`, `.env.prod`, `.tmp`, `node_modules`, `.DS_Store`, `NEXUS_*.md`, Xcode user state, demo videos, Nexus OS, dashboard, reports, and roadmap files.
 2. **K2B standalone repo extraction.**
-   - Needs target GitHub repo or local destination from owner.
-   - After export, run `npm install`, `npm test`, `npm run check:demo-showcase`, and iOS build/test from the extracted repo.
+   - Complete. Continue in this repository on branches based on `codex/integrated-planner`.
 3. **J2 scheduler/queue readiness.**
    - J2A reminder/escalation atomic claim is complete.
    - Remaining: make digest, archive, and recurring occurrence jobs safe for duplicate workers.
@@ -30,7 +33,7 @@ This document tracks the concrete path from local app readiness to production la
 4. **J3 load-shape validation.**
    - Add large seed profiles and query-plan checks for dashboard, task board, activity, invitations, reminders, and insights.
 5. **J4 privacy/data lifecycle.**
-   - Define export/delete/retention behavior for accounts, events, invites, comments, reminders, push tokens, and reset codes.
+   - Limited export and deletion requests are implemented. Verify shared ownership, retention, external erasure, backups and restore behavior before closing J4.
 6. **J5 observability.**
    - Add request timing, error-rate, job-lag, and failed-delivery telemetry without logging care details.
 7. **K3A Railway/API deployment hardening.** Complete.
@@ -50,9 +53,8 @@ This document tracks the concrete path from local app readiness to production la
 
 | Area | Needed |
 | --- | --- |
-| Standalone repository | GitHub repo URL/name, preferred visibility, and whether to preserve commit history or export as a clean first commit. |
 | Backend hosting | Preferred provider: Supabase + Render/Fly/Railway/AWS/GCP, staging/prod domains, deployment ownership, and billing access. |
-| Database | Hosted Postgres/Supabase project, backup policy, and encryption-at-rest confirmation. Production migrations are already applied to the provided Supabase URL. |
+| Database | Hosted Postgres/Supabase project, backup policy, and encryption-at-rest confirmation. Confirm the deployed migration versions and database roles. |
 | Email | Resend account/API key, verified sending domain, sender address, and support/contact address. |
 | Push notifications | Apple Developer team, APNs key/certificate, bundle ID, and production push entitlement. |
 | App Store | App Store Connect app record, subscription group, monthly/yearly product setup, sandbox testers, server API issuer/key/private key. |
@@ -78,8 +80,8 @@ This document tracks the concrete path from local app readiness to production la
 
 ## First Production Track Recommendation
 
-1. Export the standalone repo once the owner gives a target destination.
-2. Run all local backend and iOS checks from the extracted repo.
+1. Assign the open work in the [handoff](AGENT_HANDOFF.md).
+2. Run the existing backend and iOS checks on the combined commit.
 3. Set up staging backend and hosted Postgres.
 4. Replace Release API config with staging/prod environment configuration.
 5. Start Apple/App Store/APNs/OAuth setup in parallel because those are the longest external lead-time items.
