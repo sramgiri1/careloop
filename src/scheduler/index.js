@@ -26,6 +26,11 @@ function deliveryFailed(delivery) {
   return !["notifications_disabled_by_user", "access_removed"].includes(delivery.reason);
 }
 
+function deliveryStatus(deliveries, success) {
+  if (deliveries.some(result => result.delivered || result.simulated)) return success;
+  return deliveries.some(deliveryFailed) ? "FAILED" : "CANCELLED";
+}
+
 function deliverySummary(deliveries) {
   const channels = new Set();
   let deliveredCount = 0;
@@ -108,9 +113,8 @@ export async function processPendingReminders(db) {
       type: reminderType,
       userIds: [targetUserId],
     });
-    const failed = deliveries.some(deliveryFailed);
-    const status = failed ? "FAILED" : "SENT";
-    const sentAt = new Date();
+    const status = deliveryStatus(deliveries, "SENT");
+    const sentAt = status === "SENT" ? new Date() : null;
     await db.reminder.update({
       where: { id: reminder.id },
       data: {
@@ -118,9 +122,10 @@ export async function processPendingReminders(db) {
         sentAt,
         processingStartedAt: null,
         snoozedUntil: null,
-        escalationDueAt: failed ? null : new Date(sentAt.getTime() + ESCALATION_MINUTES * 60 * 1000),
+        escalationDueAt: !sentAt ? null : new Date(sentAt.getTime() + ESCALATION_MINUTES * 60 * 1000),
       },
     });
+    if (!sentAt) continue;
     await logEvent(db, {
       type: "REMINDER_SENT",
       circleId: reminder.task.circleId,
@@ -184,9 +189,8 @@ export async function processEscalations(db) {
       type: "escalation",
       userIds,
     });
-    const failed = deliveries.some(deliveryFailed);
-    const status = failed ? "FAILED" : "ESCALATED";
-    const escalatedAt = new Date();
+    const status = deliveryStatus(deliveries, "ESCALATED");
+    const escalatedAt = status === "ESCALATED" ? new Date() : null;
     await db.reminder.update({
       where: { id: reminder.id },
       data: {
@@ -195,6 +199,7 @@ export async function processEscalations(db) {
         processingStartedAt: null,
       },
     });
+    if (!escalatedAt) continue;
     await logEvent(db, {
       type: "REMINDER_ESCALATED",
       circleId: reminder.task.circleId,

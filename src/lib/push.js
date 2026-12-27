@@ -48,43 +48,36 @@ function taskNotificationContent(type, taskTitle, extra) {
       return {
         title: "New CareLoop task",
         body: `You were assigned: ${taskTitle}`,
-        emailSubject: `Assigned in CareLoop: ${taskTitle}`,
       };
     case "recipientAssignment":
       return {
         title: "A care reminder was set for you",
         body: taskTitle,
-        emailSubject: `Care reminder: ${taskTitle}`,
       };
     case "recipientReminder":
       return {
         title: "Care reminder",
         body: taskTitle,
-        emailSubject: `Care reminder: ${taskTitle}`,
       };
     case "escalation":
       return {
         title: "Task still needs attention",
         body: `${taskTitle} is still not done.`,
-        emailSubject: `Escalation in CareLoop: ${taskTitle}`,
       };
     case "taskCompletedForRecipient":
       return {
         title: "Care task completed",
         body: `${extra ?? "Your caregiver"} completed: ${taskTitle}`,
-        emailSubject: `CareLoop: "${taskTitle}" was completed`,
       };
     case "recipientCompletedTask":
       return {
         title: `${extra ?? "Care receiver"} completed a task`,
         body: taskTitle,
-        emailSubject: `${extra ?? "Care receiver"} completed: ${taskTitle}`,
       };
     default:
       return {
         title: "Task reminder",
         body: `${taskTitle} is due soon.`,
-        emailSubject: `Reminder from CareLoop: ${taskTitle}`,
       };
   }
 }
@@ -142,23 +135,10 @@ async function sendEmail({ to, subject, html }) {
     subject,
     html,
   });
-  return {
-    delivered: true,
-    channel: "EMAIL",
-    messageId: result.data?.id ?? result.id ?? null,
-  };
-}
-
-function taskEmailHtml({ heading, taskTitle, body, circleName }) {
-  return `<!DOCTYPE html>
-<html lang="en">
-<body style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; color: #0f172a;">
-  <h2>${heading}</h2>
-  <p>${body}</p>
-  <p><strong>Task:</strong> ${taskTitle}</p>
-  <p><strong>Circle:</strong> ${circleName}</p>
-</body>
-</html>`;
+  if (result.error || !result.data?.id) {
+    return { delivered:false, channel:"EMAIL", reason:"provider_rejected" };
+  }
+  return { delivered:true, channel:"EMAIL", messageId:result.data.id };
 }
 
 export function taskPushPayload(user, userId, task, type, extra) {
@@ -236,7 +216,6 @@ async function dispatch({ userId, task, type, extra }, user) {
   if (isEscalationType && user.notifEscalations === false)
     return { delivered: false, channel: "NONE", reason: "notifications_disabled_by_user" };
 
-  const content = taskNotificationContent(type, task.title, extra);
   const payload = taskPushPayload(user, userId, task, type, extra);
 
   if (user.pushToken) {
@@ -251,16 +230,13 @@ async function dispatch({ userId, task, type, extra }, user) {
   try {
     return await sendEmail({
       to: user.email,
-      subject: content.emailSubject,
-      html: taskEmailHtml({
-        heading: content.title,
-        taskTitle: task.title,
-        body: content.body,
-        circleName: task.circle?.name ?? "CareLoop",
-      }),
+      // A detailed lock-screen preference is not permission to send
+      // names or task contents through a separate email provider.
+      subject: "CareLoop update",
+      html: "<p>There is an update in your care circle. Open CareLoop to review it.</p>",
     });
-  } catch (error) {
-    return { delivered: false, channel: "EMAIL", reason: error.message };
+  } catch {
+    return { delivered: false, channel: "EMAIL", reason: "provider_unavailable" };
   }
 }
 
@@ -272,26 +248,8 @@ export async function sendReminderNotifications({ db, task, type, userIds }) {
   return deliveries;
 }
 
-function digestHtml({ userName, digestDate, dueToday, overdue, completedToday }) {
-  const section = (title, items) => `
-    <h3>${title}</h3>
-    ${items.length === 0 ? "<p>None</p>" : `<ul>${items.map((item) => `<li>${item.title}</li>`).join("")}</ul>`}
-  `;
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<body style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; color: #0f172a;">
-  <h2>CareLoop daily digest</h2>
-  <p>${userName}, here is your update for ${digestDate}.</p>
-  ${section("Due today", dueToday)}
-  ${section("Overdue", overdue)}
-  ${section("Completed today", completedToday)}
-</body>
-</html>`;
-}
-
-export async function sendDailyDigest({ user, dueToday, overdue, completedToday, digestDate }) {
-  if (user.notifDigest === false) {
+export async function sendDailyDigest({ user, dueToday, overdue, completedToday }) {
+  if (user.deletionRequestedAt || user.notifDigest === false) {
     return { delivered: false, channel: "NONE", reason: "notifications_disabled_by_user" };
   }
 
@@ -302,16 +260,12 @@ export async function sendDailyDigest({ user, dueToday, overdue, completedToday,
   try {
     return await sendEmail({
       to: user.email,
-      subject: `CareLoop digest for ${digestDate}`,
-      html: digestHtml({
-        userName: user.name,
-        digestDate,
-        dueToday,
-        overdue,
-        completedToday,
-      }),
+      subject: "CareLoop daily digest",
+      html: "<p>Open CareLoop for your latest plan.</p>" +
+        "<p>Upcoming or overdue tasks · " + dueToday.length +
+        "<br>Overdue · " + overdue.length + "<br>Completed today · " + completedToday.length + "</p>",
     });
-  } catch (error) {
-    return { delivered: false, channel: "EMAIL", reason: error.message };
+  } catch {
+    return { delivered: false, channel: "EMAIL", reason: "provider_unavailable" };
   }
 }
