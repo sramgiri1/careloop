@@ -558,10 +558,12 @@ struct CirclesView: View {
                 .foregroundStyle(CareTheme.accent)
             Text("No tasks yet")
                 .font(.headline)
-            Text("Tap + to add a task.")
+                .accessibilityAddTraits(.isHeader)
+            Text("Add the first task for this care circle. You can assign it after someone joins.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(32)
         .frame(maxWidth: .infinity)
