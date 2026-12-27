@@ -1,7 +1,7 @@
 name: Integrated planner
 on:
   push:
-    branches: [codex/integrated-planner]
+    branches: [codex/integrated-planner, work/careloop-e, work/careloop-a, work/careloop-b, work/careloop-c, work/careloop-d]
   workflow_dispatch:
 permissions:
   contents: read

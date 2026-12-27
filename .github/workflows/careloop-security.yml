@@ -1,7 +1,7 @@
 name: CareLoop security baseline
 on:
   push:
-    branches: [codex/integrated-planner, main]
+    branches: [codex/integrated-planner, main, work/careloop-e, work/careloop-a, work/careloop-b, work/careloop-c, work/careloop-d]
   workflow_dispatch:
 
 permissions:
