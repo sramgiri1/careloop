@@ -11,12 +11,12 @@ struct RecipientBoardView: View {
     @State private var highlightedTaskId: String?
 
     // MARK: – Design tokens
-    private let teal  = Color(red: 0.16, green: 0.80, blue: 0.72)
-    private let blue  = Color(red: 0.13, green: 0.56, blue: 0.87)
-    private let dark  = Color(red: 0.10, green: 0.16, blue: 0.24)
-    private let mid   = Color(red: 0.43, green: 0.50, blue: 0.60)
+    private let teal  = CareTheme.accent
+    private let blue  = CareTheme.accent
+    private let dark  = Color.primary
+    private let mid   = Color.secondary
     private let green = Color(red: 0.12, green: 0.68, blue: 0.49)
-    private let bg    = Color(red: 0.95, green: 0.96, blue: 0.99)
+    private let bg    = CareTheme.background
 
     var body: some View {
         NavigationStack {
@@ -113,7 +113,7 @@ struct RecipientBoardView: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(CareTheme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .shadow(color: .black.opacity(0.04), radius: 6, x: 0, y: 2)
     }
 
@@ -179,7 +179,7 @@ struct RecipientBoardView: View {
                         .id(task.id)
                         .overlay(
                             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .stroke(Color(red: 0.85, green: 0.30, blue: 0.50), lineWidth: 2)
+                                .stroke(Color(uiColor: .systemPink), lineWidth: 2)
                                 .opacity(highlightedTaskId == task.id ? 1 : 0)
                                 .animation(.easeOut(duration: 0.3), value: highlightedTaskId)
                         )
@@ -227,7 +227,7 @@ struct RecipientBoardView: View {
                                 Text("Your reminder")
                                     .font(.system(size: 12, weight: .medium, design: .rounded))
                             }
-                            .foregroundStyle(Color(red: 0.85, green: 0.30, blue: 0.50))
+                            .foregroundStyle(Color(uiColor: .systemPink))
                         } else if let assignee = task.assignee?.name {
                             let first = assignee.split(separator: " ").first.map(String.init) ?? assignee
                             caregiverLabel(first)
@@ -265,10 +265,10 @@ struct RecipientBoardView: View {
                         Text("I've done this")
                             .font(.system(size: 13, weight: .bold, design: .rounded))
                     }
-                    .foregroundStyle(Color(red: 0.85, green: 0.30, blue: 0.50))
+                    .foregroundStyle(Color(uiColor: .systemPink))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 9)
-                    .background(Color(red: 0.85, green: 0.30, blue: 0.50).opacity(0.08),
+                    .background(Color(uiColor: .systemPink).opacity(0.08),
                                 in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
@@ -276,7 +276,7 @@ struct RecipientBoardView: View {
                 .padding(.bottom, 12)
             }
         }
-        .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(CareTheme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .shadow(color: .black.opacity(task.status == .done ? 0.02 : 0.04), radius: 5, x: 0, y: 2)
     }
 
@@ -349,7 +349,7 @@ struct RecipientBoardView: View {
                         .tracking(0.7)
                     Spacer()
                 }
-                .foregroundStyle(Color(red: 0.85, green: 0.30, blue: 0.50))
+                .foregroundStyle(Color(uiColor: .systemPink))
 
                 VStack(spacing: 0) {
                     ForEach(Array(caregivers.enumerated()), id: \.element.id) { idx, member in
@@ -359,7 +359,7 @@ struct RecipientBoardView: View {
                         }
                     }
                 }
-                .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(CareTheme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .shadow(color: .black.opacity(0.04), radius: 5, x: 0, y: 2)
             }
         }

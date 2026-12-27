@@ -501,7 +501,7 @@ struct TaskDetailView: View {
                             .padding(.vertical, 14)
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(Color(red: 0.55, green: 0.22, blue: 0.97))
+                    .tint(CareTheme.accent)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 14)
                     .accessibilityIdentifier("task-detail-recurring-upgrade-button")

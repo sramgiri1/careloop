@@ -3,6 +3,7 @@ import SwiftUI
 // MARK: — Circle list
 
 struct CircleListView: View {
+    @Environment(\.colorScheme) private var scheme
     @EnvironmentObject private var appState: AppState
 
     @State private var loadingCircleId: String?
@@ -17,13 +18,13 @@ struct CircleListView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                Color(red: 0.95, green: 0.97, blue: 1.00).ignoresSafeArea()
+                CareTheme.background.ignoresSafeArea()
 
                 ScrollView {
                     VStack(spacing: 0) {
                         header.padding(.horizontal, 22).padding(.top, 14)
 
-                        titleBlock.padding(.horizontal, 22).padding(.top, 30)
+                        titleBlock.padding(.horizontal, 22).padding(.top, 14)
 
                         if memberships.isEmpty && pendingInvites.isEmpty {
                             WelcomeCardsView(
@@ -35,7 +36,7 @@ struct CircleListView: View {
                         }
 
                         if !memberships.isEmpty {
-                            circlesSection.padding(.top, 26)
+                            circlesSection.padding(.top, 16)
                         }
 
                         if !pendingInvites.isEmpty {
@@ -46,7 +47,7 @@ struct CircleListView: View {
                             directoryActionsSection
                                 .padding(.horizontal, 22)
                                 .padding(.top, 14)
-                                .padding(.bottom, 44)
+                                .padding(.bottom, 18)
                         } else {
                             Spacer(minLength: 40)
                         }
@@ -79,7 +80,7 @@ struct CircleListView: View {
 
     private var header: some View {
         HStack(alignment: .center) {
-            CareLoopBrandView(style: .wordmark, surface: .light, wordmarkHeight: 17)
+            CareLoopBrandView(style: .wordmark, surface: scheme == .dark ? .dark : .light, wordmarkHeight: 17)
             Spacer()
             Button { showAccount = true } label: { avatarView }
                 .accessibilityLabel("Account")
@@ -90,7 +91,7 @@ struct CircleListView: View {
         ZStack {
             Circle()
                 .fill(LinearGradient(
-                    colors: [Color(red: 0.16, green: 0.80, blue: 0.72), Color(red: 0.13, green: 0.56, blue: 0.87)],
+                    colors: [CareTheme.fill, Color(red: 0.02, green: 0.32, blue: 0.39)],
                     startPoint: .topLeading, endPoint: .bottomTrailing
                 ))
             Text(userInitials)
@@ -116,14 +117,14 @@ struct CircleListView: View {
                 .split(separator: " ").first.map(String.init) {
                 Text("Hi, \(firstName)")
                     .font(.system(size: 14, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Color(red: 0.13, green: 0.56, blue: 0.87))
+                    .foregroundStyle(CareTheme.accent)
             }
             Text("Your Care Circles")
                 .font(.system(size: 30, weight: .bold, design: .rounded))
-                .foregroundStyle(Color(red: 0.09, green: 0.13, blue: 0.22))
+                .foregroundStyle(Color.primary)
             Text("Choose a care circle to continue.")
                 .font(.system(size: 14, weight: .medium, design: .rounded))
-                .foregroundStyle(Color(red: 0.44, green: 0.52, blue: 0.64))
+                .foregroundStyle(Color.secondary)
 
             if !memberships.isEmpty {
                 HStack(spacing: 8) {
@@ -146,9 +147,9 @@ struct CircleListView: View {
             Text("\(count) \(label)")
                 .font(.system(size: 12, weight: .semibold, design: .rounded))
         }
-        .foregroundStyle(Color(red: 0.35, green: 0.43, blue: 0.56))
+        .foregroundStyle(Color.secondary)
         .padding(.horizontal, 10).padding(.vertical, 5)
-        .background(Capsule().fill(Color(red: 0.88, green: 0.93, blue: 0.99)))
+        .background(Capsule().fill(CareTheme.accent.opacity(0.1)))
     }
 
     // MARK: — Circles
@@ -179,7 +180,7 @@ struct CircleListView: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(LinearGradient(
-                        colors: [Color(red: 0.16, green: 0.80, blue: 0.72), Color(red: 0.13, green: 0.56, blue: 0.87)],
+                        colors: [CareTheme.fill, Color(red: 0.02, green: 0.32, blue: 0.39)],
                         startPoint: .topLeading, endPoint: .bottomTrailing
                     ))
                 Image("CareLoopIcon")
@@ -190,21 +191,21 @@ struct CircleListView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(circle.name)
                     .font(.system(size: 16, weight: .bold, design: .rounded))
-                    .foregroundStyle(Color(red: 0.09, green: 0.13, blue: 0.22))
+                    .foregroundStyle(Color.primary)
                     .lineLimit(1)
 
                 Text(recipientSubtitle(for: circle, role: role))
                     .font(.system(size: 13, weight: .medium, design: .rounded))
-                    .foregroundStyle(Color(red: 0.44, green: 0.52, blue: 0.64))
+                    .foregroundStyle(Color.secondary)
                     .lineLimit(1)
 
                 HStack(spacing: 7) {
                     if isActive {
                         Text("Active")
                             .font(.system(size: 10, weight: .bold, design: .rounded))
-                            .foregroundStyle(Color(red: 0.07, green: 0.68, blue: 0.48))
+                            .foregroundStyle(CareTheme.accent)
                             .padding(.horizontal, 7).padding(.vertical, 3)
-                            .background(Capsule().fill(Color(red: 0.87, green: 0.97, blue: 0.93)))
+                            .background(Capsule().fill(CareTheme.accent.opacity(0.1)))
                     }
                     rolePill(role)
                 }
@@ -217,13 +218,13 @@ struct CircleListView: View {
             } else {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color(red: 0.65, green: 0.74, blue: 0.88))
+                    .foregroundStyle(Color.secondary)
             }
         }
         .padding(15)
         .background(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(.white)
+                .fill(CareTheme.card)
                 .shadow(
                     color: Color(red: 0.13, green: 0.22, blue: 0.45)
                         .opacity(isActive ? 0.11 : 0.06),
@@ -233,7 +234,7 @@ struct CircleListView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .strokeBorder(
-                    isActive ? Color(red: 0.13, green: 0.56, blue: 0.87).opacity(0.18) : Color.clear,
+                    isActive ? CareTheme.accent.opacity(0.18) : Color.clear,
                     lineWidth: 1.5
                 )
         )
@@ -246,7 +247,7 @@ struct CircleListView: View {
             HStack(spacing: 8) {
                 Text("Pending Invites")
                     .font(.system(size: 11, weight: .bold, design: .rounded))
-                    .foregroundStyle(Color(red: 0.44, green: 0.52, blue: 0.64))
+                    .foregroundStyle(Color.secondary)
                     .textCase(.uppercase).tracking(0.4)
                 ZStack {
                     Circle().fill(Color(red: 0.98, green: 0.42, blue: 0.32))
@@ -267,7 +268,7 @@ struct CircleListView: View {
     @ViewBuilder
     private func inviteCard(_ invite: GroupInvitation) -> some View {
         let isRecipientInvite = invite.role == .recipient
-        let rose = Color(red: 0.85, green: 0.30, blue: 0.50)
+        let rose = Color(uiColor: .systemPink)
         let amber = Color(red: 0.96, green: 0.63, blue: 0.28)
         let accentColor = isRecipientInvite ? rose : amber
 
@@ -276,8 +277,8 @@ struct CircleListView: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .fill(isRecipientInvite
-                              ? Color(red: 0.99, green: 0.91, blue: 0.94)
-                              : Color(red: 0.99, green: 0.96, blue: 0.91))
+                              ? Color.pink.opacity(0.10)
+                              : Color.orange.opacity(0.10))
                     Image(systemName: isRecipientInvite ? "heart.circle.fill" : "envelope.fill")
                         .font(.system(size: 18))
                         .foregroundStyle(accentColor)
@@ -287,7 +288,7 @@ struct CircleListView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(invite.circle.name)
                         .font(.system(size: 15, weight: .bold, design: .rounded))
-                        .foregroundStyle(Color(red: 0.09, green: 0.13, blue: 0.22))
+                        .foregroundStyle(Color.primary)
                     let inviteSubtitle: String = {
                         if isRecipientInvite { return "Your care is organized in this circle" }
                         if invite.role == .member { return "Receiver access is granted after you join." }
@@ -324,7 +325,7 @@ struct CircleListView: View {
                     }
                     .frame(maxWidth: .infinity).frame(height: 40)
                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color(red: 0.13, green: 0.56, blue: 0.87)))
+                        .fill(CareTheme.fill))
                     .foregroundStyle(.white)
                 }
                 .disabled(loadingInviteId != nil || loadingCircleId != nil || !invite.canRespond)
@@ -335,8 +336,8 @@ struct CircleListView: View {
                         .font(.system(size: 14, weight: .semibold, design: .rounded))
                         .frame(maxWidth: .infinity).frame(height: 40)
                         .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(Color(red: 0.92, green: 0.95, blue: 0.99)))
-                        .foregroundStyle(Color(red: 0.35, green: 0.43, blue: 0.56))
+                            .fill(CareTheme.accent.opacity(0.1)))
+                        .foregroundStyle(Color.secondary)
                 }
                 .disabled(loadingInviteId != nil || loadingCircleId != nil || !invite.canRespond)
                 .accessibilityIdentifier("circle-list-invite-decline-\(invite.id)")
@@ -351,7 +352,7 @@ struct CircleListView: View {
         .padding(15)
         .background(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(.white)
+                .fill(CareTheme.card)
                 .shadow(color: Color(red: 0.13, green: 0.22, blue: 0.45).opacity(0.06), radius: 8, x: 0, y: 3)
         )
         .overlay(
@@ -366,7 +367,7 @@ struct CircleListView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Next Step")
                 .font(.system(size: 11, weight: .bold, design: .rounded))
-                .foregroundStyle(Color(red: 0.44, green: 0.52, blue: 0.64))
+                .foregroundStyle(Color.secondary)
                 .textCase(.uppercase)
                 .tracking(0.4)
 
@@ -378,8 +379,8 @@ struct CircleListView: View {
                     title: "Create a Care Circle",
                     subtitle: "Start a new family care workspace",
                     icon: "plus",
-                    accent: Color(red: 0.13, green: 0.56, blue: 0.87),
-                    fill: Color(red: 0.88, green: 0.95, blue: 1.0)
+                    accent: CareTheme.accent,
+                    fill: CareTheme.accent.opacity(0.1)
                 )
             }
             .buttonStyle(.plain)
@@ -393,8 +394,8 @@ struct CircleListView: View {
                     title: "Join a Care Circle",
                     subtitle: "Use an invite or Care Circle code",
                     icon: "person.badge.plus",
-                    accent: Color(red: 0.16, green: 0.60, blue: 0.55),
-                    fill: Color(red: 0.89, green: 0.97, blue: 0.95)
+                    accent: CareTheme.accent,
+                    fill: CareTheme.accent.opacity(0.1)
                 )
             }
             .buttonStyle(.plain)
@@ -414,22 +415,22 @@ struct CircleListView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.system(size: 15, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Color(red: 0.09, green: 0.13, blue: 0.22))
+                    .foregroundStyle(Color.primary)
                 Text(subtitle)
                     .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .foregroundStyle(Color(red: 0.44, green: 0.52, blue: 0.64))
+                    .foregroundStyle(Color.secondary)
             }
 
             Spacer()
 
             Image(systemName: "chevron.right")
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Color(red: 0.65, green: 0.74, blue: 0.88))
+                .foregroundStyle(Color.secondary)
         }
         .padding(14)
         .background(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(.white)
+                .fill(CareTheme.card)
                 .shadow(color: Color(red: 0.13, green: 0.22, blue: 0.45).opacity(0.05), radius: 6, x: 0, y: 2)
         )
     }
@@ -441,11 +442,11 @@ struct CircleListView: View {
         let (label, fg, bg): (String, Color, Color) = {
             switch role {
             case .admin:
-                return ("Care Organizer", Color(red: 0.13, green: 0.56, blue: 0.87), Color(red: 0.88, green: 0.95, blue: 1.0))
+                return ("Care Organizer", CareTheme.accent, CareTheme.accent.opacity(0.1))
             case .member:
-                return ("Caregiver", Color(red: 0.35, green: 0.43, blue: 0.56), Color(red: 0.92, green: 0.95, blue: 0.99))
+                return ("Caregiver", Color.secondary, CareTheme.accent.opacity(0.1))
             case .recipient:
-                return ("Care Receiver", Color(red: 0.85, green: 0.30, blue: 0.50), Color(red: 0.99, green: 0.91, blue: 0.94))
+                return ("Care Receiver", Color(uiColor: .systemPink), Color.pink.opacity(0.10))
             }
         }()
         Text(label)
@@ -564,7 +565,7 @@ struct AccountSheet: View {
                         ZStack {
                             Circle()
                                 .fill(LinearGradient(
-                                    colors: [Color(red: 0.16, green: 0.80, blue: 0.72), Color(red: 0.13, green: 0.56, blue: 0.87)],
+                                    colors: [CareTheme.fill, Color(red: 0.02, green: 0.32, blue: 0.39)],
                                     startPoint: .topLeading, endPoint: .bottomTrailing
                                 ))
                             Text(initials)
@@ -597,11 +598,11 @@ struct AccountSheet: View {
                     if let snapshot = subscriptions.latestPurchaseSnapshot {
                         HStack {
                             Label("App Store Subscription", systemImage: "crown.fill")
-                                .foregroundStyle(Color(red: 0.55, green: 0.22, blue: 0.97))
+                                .foregroundStyle(CareTheme.accent)
                             Spacer()
                             Text("Connected")
                                 .font(.system(size: 13, weight: .semibold, design: .rounded))
-                                .foregroundStyle(Color(red: 0.07, green: 0.68, blue: 0.48))
+                                .foregroundStyle(CareTheme.accent)
                         }
                         if let renewal = snapshot.expirationDate {
                             LabeledContent("Renews", value: renewal, format: .dateTime.month().day().year())
@@ -612,7 +613,7 @@ struct AccountSheet: View {
                         Button("Manage Subscription") {
                             subscriptions.openSubscriptionManagement()
                         }
-                        .foregroundStyle(Color(red: 0.13, green: 0.56, blue: 0.87))
+                        .foregroundStyle(CareTheme.accent)
                     } else {
                         Text("Premium is unlocked one care receiver at a time from inside a Care Circle.")
                             .font(.footnote)

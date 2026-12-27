@@ -309,7 +309,7 @@ final class AppState: ObservableObject {
 
 // Route data is deliberately ephemeral. Shortcut titles never identify a circle or a person.
 enum PlannerLink: Equatable {
-    case today, week, newTask, appointment, call
+    case today, plan, week, newTask, appointment, call
     case task(circle: String, id: String)
 
     init?(url: URL) {
@@ -328,6 +328,7 @@ enum PlannerLink: Equatable {
         guard path.isEmpty else { return nil }
         switch url.host {
         case "today": self = .today
+        case "plan": self = .plan
         case "week": self = .week
         case "new-task": self = .newTask
         case "appointment": self = .appointment
@@ -338,7 +339,7 @@ enum PlannerLink: Equatable {
 
     func allowed(for role: MemberRole) -> Bool {
         switch self {
-        case .today, .task: return true
+        case .today, .plan, .task: return true
         case .week, .newTask, .appointment, .call: return role != .recipient
         }
     }

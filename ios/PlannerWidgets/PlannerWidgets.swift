@@ -35,7 +35,7 @@ private enum Panel: String {
     var destination: URL? {
         switch self {
         case .appointments: return URL(string: "careloop://appointment")
-        case .family: return URL(string: "careloop://week")
+        case .family, .next: return URL(string: "careloop://plan")
         default: return URL(string: "careloop://today")
         }
     }
@@ -89,7 +89,22 @@ private struct PlannerProvider: AppIntentTimelineProvider {
     let panel: Panel
 
     func placeholder(in context: Context) -> PlannerEntry {
-        PlannerEntry(date: Date(), snapshot: nil, rows: [], filtered: false)
+        galleryEntry()
+    }
+
+    // WidgetKit's gallery must never read an active family's snapshot.
+    private func galleryEntry() -> PlannerEntry {
+        let calendar = Calendar.current
+        let morning = calendar.startOfDay(for: Date()).addingTimeInterval(8 * 3600)
+        let examples = panel == .appointments ? [2, 26] : [-1, 2, 6, 10]
+        let rows = examples.enumerated().map { index, hours in
+            PlannerSnapshot.Item(id: "sample-\(index)", title: "", receiver: nil,
+                                 due: morning.addingTimeInterval(Double(hours * 3600)),
+                                 mine: index == 0, canComplete: false, canSnooze: false,
+                                 appointment: panel == .appointments, unassigned: index == 2)
+        }
+        let snapshot = PlannerSnapshot(userID: "", circleID: "", items: rows, updatedAt: morning)
+        return PlannerEntry(date: morning, snapshot: snapshot, rows: snapshot.items, filtered: false)
     }
 
     private func entry(_ filter: PlannerFilter, date: Date, snapshot: PlannerSnapshot?) -> PlannerEntry {
@@ -114,7 +129,8 @@ private struct PlannerProvider: AppIntentTimelineProvider {
     }
 
     func snapshot(for configuration: PlannerFilter, in context: Context) async -> PlannerEntry {
-        entry(configuration, date: Date(), snapshot: PlannerSnapshot.load())
+        if context.isPreview { return galleryEntry() }
+        return entry(configuration, date: Date(), snapshot: PlannerSnapshot.load())
     }
 
     func timeline(for configuration: PlannerFilter, in context: Context) async -> Timeline<PlannerEntry> {
@@ -252,8 +268,14 @@ private struct PlannerCard: View {
             if snapshot.detailed {
                 detailedRows(snapshot)
             } else {
-                Text(family == .systemSmall ? "View task board" : countLabel + " · Open CareLoop")
-                    .font(.subheadline).lineLimit(2)
+                if family == .systemMedium && !typeSize.isAccessibilitySize {
+                    let first = entry.rows.first
+                    let owner = first?.mine == true ? "Assigned to me" :
+                        (first?.unassigned == true ? "Unassigned" : "View task board")
+                    Label(owner, systemImage: "person.crop.circle").font(.subheadline)
+                } else {
+                    Text("View task board").font(.subheadline).lineLimit(2)
+                }
             }
         case .appointments:
             if snapshot.detailed {

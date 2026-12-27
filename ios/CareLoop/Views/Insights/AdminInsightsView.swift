@@ -123,7 +123,7 @@ struct AdminInsightsView: View {
             } else if let insights {
                 Section("Overview") {
                     insightCard(title: "Completed", value: "\(insights.totals.completed)", tint: Color(red: 0.12, green: 0.68, blue: 0.49))
-                    insightCard(title: "Active", value: "\(insights.totals.active)", tint: Color(red: 0.13, green: 0.56, blue: 0.87))
+                    insightCard(title: "Active", value: "\(insights.totals.active)", tint: CareTheme.accent)
                     insightCard(title: "Overdue", value: "\(insights.totals.overdue)", tint: insights.totals.overdue > 0 ? .red : .secondary)
                 }
 
@@ -145,7 +145,7 @@ struct AdminInsightsView: View {
                         )
                         .foregroundStyle(
                             LinearGradient(
-                                colors: [Color(red: 0.16, green: 0.80, blue: 0.72), Color(red: 0.13, green: 0.56, blue: 0.87)],
+                                colors: [CareTheme.fill, Color(red: 0.02, green: 0.32, blue: 0.39)],
                                 startPoint: .top,
                                 endPoint: .bottom
                             )
@@ -181,7 +181,7 @@ struct AdminInsightsView: View {
                                 Spacer()
                                 Text("\(caregiver.completedCount)")
                                     .font(.system(size: 18, weight: .bold, design: .rounded))
-                                    .foregroundStyle(Color(red: 0.13, green: 0.56, blue: 0.87))
+                                    .foregroundStyle(CareTheme.accent)
                             }
                             .padding(.vertical, 2)
                         }
@@ -203,11 +203,11 @@ struct AdminInsightsView: View {
                                     Spacer()
                                     Text(caregiver.loadSummaryLabel)
                                         .font(.system(size: 13, weight: .bold, design: .rounded))
-                                        .foregroundStyle(caregiver.overdueAssignedCount > 0 ? .red : Color(red: 0.13, green: 0.56, blue: 0.87))
+                                        .foregroundStyle(caregiver.overdueAssignedCount > 0 ? .red : CareTheme.accent)
                                 }
                                 HStack {
                                     insightMini(label: "Done", value: caregiver.completedCount, tint: Color(red: 0.12, green: 0.68, blue: 0.49))
-                                    insightMini(label: "Active", value: caregiver.activeAssignedCount, tint: Color(red: 0.13, green: 0.56, blue: 0.87))
+                                    insightMini(label: "Active", value: caregiver.activeAssignedCount, tint: CareTheme.accent)
                                     insightMini(label: "Total", value: caregiver.totalAssignedCount, tint: .secondary)
                                 }
                             }
@@ -231,7 +231,7 @@ struct AdminInsightsView: View {
                                     .font(.system(size: 16, weight: .bold, design: .rounded))
                                 HStack {
                                     insightMini(label: "Done", value: recipient.completed, tint: Color(red: 0.12, green: 0.68, blue: 0.49))
-                                    insightMini(label: "Active", value: recipient.active, tint: Color(red: 0.13, green: 0.56, blue: 0.87))
+                                    insightMini(label: "Active", value: recipient.active, tint: CareTheme.accent)
                                     insightMini(label: "Overdue", value: recipient.overdue, tint: recipient.overdue > 0 ? .red : .secondary)
                                 }
                                 adherenceInline(recipient.adherence)
@@ -325,7 +325,7 @@ struct AdminInsightsView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 adherenceMetric(title: "Completed", value: adherence.completionRateLabel, tint: Color(red: 0.12, green: 0.68, blue: 0.49))
-                adherenceMetric(title: "On time", value: adherence.onTimeRateLabel, tint: Color(red: 0.13, green: 0.56, blue: 0.87))
+                adherenceMetric(title: "On time", value: adherence.onTimeRateLabel, tint: CareTheme.accent)
             }
             Text(adherence.summaryLabel)
                 .font(.system(size: 13, weight: .medium, design: .rounded))
@@ -423,14 +423,14 @@ struct AdminInsightsView: View {
             premiumValueRow("Caregiver load balance without exposing private notes")
         }
         .padding(12)
-        .background(Color(red: 0.96, green: 0.92, blue: 1.0), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(CareTheme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     @ViewBuilder
     private func premiumValueRow(_ text: String) -> some View {
         Label(text, systemImage: "checkmark.seal.fill")
             .font(.system(size: 13, weight: .semibold, design: .rounded))
-            .foregroundStyle(Color(red: 0.32, green: 0.18, blue: 0.62))
+            .foregroundStyle(CareTheme.accent)
     }
 
     @ViewBuilder
@@ -442,7 +442,7 @@ struct AdminInsightsView: View {
                 .font(.system(size: 14, weight: .bold, design: .rounded))
         }
         .buttonStyle(.borderedProminent)
-        .tint(Color(red: 0.55, green: 0.22, blue: 0.97))
+        .tint(CareTheme.accent)
     }
 
     @ViewBuilder
@@ -450,7 +450,7 @@ struct AdminInsightsView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 escalationMetric(title: "Escalated", value: summary.totalLabel, tint: .red)
-                escalationMetric(title: "Response", value: summary.averageResponseLabel, tint: Color(red: 0.13, green: 0.56, blue: 0.87))
+                escalationMetric(title: "Response", value: summary.averageResponseLabel, tint: CareTheme.accent)
             }
 
             ForEach(summary.recent.prefix(3)) { item in
@@ -496,7 +496,7 @@ struct AdminInsightsView: View {
                         .font(.system(size: 10, weight: .bold))
                 }
             }
-                .foregroundStyle(isSelected ? .white : Color(red: 0.23, green: 0.33, blue: 0.44))
+                .foregroundStyle(isSelected ? .white : Color.primary)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
                 .background(
@@ -504,12 +504,12 @@ struct AdminInsightsView: View {
                         .fill(
                             isSelected
                             ? LinearGradient(
-                                colors: [Color(red: 0.16, green: 0.80, blue: 0.72), Color(red: 0.13, green: 0.56, blue: 0.87)],
+                                colors: [CareTheme.fill, Color(red: 0.02, green: 0.32, blue: 0.39)],
                                 startPoint: .leading,
                                 endPoint: .trailing
                             )
                             : LinearGradient(
-                                colors: [Color.white],
+                                colors: [CareTheme.card],
                                 startPoint: .leading,
                                 endPoint: .trailing
                             )
@@ -517,7 +517,7 @@ struct AdminInsightsView: View {
                 )
                 .overlay(
                     Capsule(style: .continuous)
-                        .stroke(Color(red: 0.84, green: 0.89, blue: 0.94), lineWidth: isSelected ? 0 : 1.5)
+                        .stroke(Color.secondary.opacity(0.25), lineWidth: isSelected ? 0 : 1.5)
                 )
         }
         .buttonStyle(.plain)

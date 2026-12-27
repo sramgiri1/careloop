@@ -10,10 +10,10 @@ struct TaskCommentsView: View {
     @State private var posting  = false
     @State private var error:   String?
 
-    private let teal = Color(red: 0.16, green: 0.80, blue: 0.72)
-    private let dark = Color(red: 0.10, green: 0.16, blue: 0.24)
-    private let mid  = Color(red: 0.43, green: 0.50, blue: 0.60)
-    private let bg   = Color(red: 0.95, green: 0.96, blue: 0.99)
+    private let teal = CareTheme.accent
+    private let dark = Color.primary
+    private let mid  = Color.secondary
+    private let bg   = CareTheme.background
 
     private var canDelete: Bool { appState.userRole == .admin }
     private var currentUserId: String? { appState.currentUser?.id }
@@ -132,7 +132,7 @@ struct TaskCommentsView: View {
                 .font(.system(size: 14, design: .rounded))
                 .lineLimit(1...4)
                 .padding(.horizontal, 12).padding(.vertical, 9)
-                .background(Color.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .background(CareTheme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .accessibilityIdentifier("task-comment-field")
 
             Button {

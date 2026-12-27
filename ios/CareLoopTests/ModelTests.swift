@@ -1197,6 +1197,9 @@ final class PlannerEntryPointTests: XCTestCase {
             XCTAssertFalse(link.allowed(for: .recipient))
         }
         XCTAssertTrue(PlannerLink.today.allowed(for: .recipient))
+        XCTAssertEqual(PlannerLink(url: URL(string: "careloop://plan")!), .plan)
+        XCTAssertTrue(PlannerLink.plan.allowed(for: .recipient))
+        XCTAssertNil(PlannerLink(url: URL(string: "careloop://plan/other-circle")!))
         XCTAssertEqual(PlannerLink(url: URL(string: "careloop://task/c1/t1")!), .task(circle: "c1", id: "t1"))
         for url in ["careloop://done", "careloop://task/c1", "careloop://task/c1/t1?done=true", "https://week"] {
             XCTAssertNil(PlannerLink(url: URL(string: url)!))

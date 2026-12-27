@@ -734,6 +734,29 @@ final class CareLoopUITests: XCTestCase {
     }
 
     @MainActor
+    func test_todayQuickAddOpensComposerAndCancelReturnsToPlan() throws {
+        let app = launchApp(arguments: ["-careloop-ui-scenario", "organizer-home"])
+        let menu = app.buttons["today-add-menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        XCTAssertTrue(menu.isHittable)
+        menu.tap()
+        let newTask = app.buttons["New task"]
+        XCTAssertTrue(newTask.waitForExistence(timeout: 3))
+        newTask.tap()
+        let choice = app.buttons["board-create-for-r1"]
+        if choice.waitForExistence(timeout: 2) { choice.tap() }
+        let title = app.textFields["new-task-title-field"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertTrue(title.isHittable)
+        XCTAssertFalse(app.buttons["new-task-submit-button"].isEnabled)
+        capturePlanner("compose")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.scrollViews["task-board-screen"].waitForExistence(timeout: 5))
+        openTab("Today", in: app)
+        XCTAssertTrue(app.buttons["next-up-t2"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func test_plannerReceiverWeek() throws {
         let app = launchApp(arguments: ["-careloop-ui-scenario", "organizer-home"])
         tapQuickAction("receiver-summary-r1", in: app)
@@ -770,6 +793,7 @@ final class CareLoopUITests: XCTestCase {
         openTab("People", in: app)
         XCTAssertTrue(app.staticTexts["Care Receivers"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Maya"].exists)
+        capturePlanner("people")
         XCTAssertTrue(app.images["receiver-plan-badge-r1"].exists)
         XCTAssertTrue(app.images["receiver-plan-badge-r2"].exists)
         XCTAssertTrue(app.staticTexts["People & Access"].waitForExistence(timeout: 3))
@@ -1216,6 +1240,7 @@ final class CareLoopUITests: XCTestCase {
         XCTAssertTrue(app.scrollViews["task-detail-screen"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["task-detail-title"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.textFields["task-detail-title-field"].exists)
+        capturePlanner("detail")
         app.buttons["task-detail-edit-button"].tap()
         XCTAssertTrue(app.textFields["task-detail-title-field"].waitForExistence(timeout: 3))
         XCTAssertEqual(app.textFields["task-detail-title-field"].value as? String, recurringTaskTitle)

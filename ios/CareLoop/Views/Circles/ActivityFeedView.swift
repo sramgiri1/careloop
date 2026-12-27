@@ -8,11 +8,11 @@ struct ActivityFeedView: View {
     @State private var loading  = true
     @State private var error:   String?
 
-    private let mid  = Color(red: 0.43, green: 0.50, blue: 0.60)
-    private let dark = Color(red: 0.10, green: 0.16, blue: 0.24)
-    private let bg   = Color(red: 0.95, green: 0.96, blue: 0.99)
-    private let teal = Color(red: 0.16, green: 0.80, blue: 0.72)
-    private let blue = Color(red: 0.13, green: 0.56, blue: 0.87)
+    private let mid  = Color.secondary
+    private let dark = Color.primary
+    private let bg   = CareTheme.background
+    private let teal = CareTheme.accent
+    private let blue = CareTheme.accent
     private let green = Color(red: 0.12, green: 0.68, blue: 0.49)
 
     private var role: MemberRole { appState.userRole }
