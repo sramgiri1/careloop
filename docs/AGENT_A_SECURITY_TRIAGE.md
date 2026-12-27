@@ -76,7 +76,7 @@ No lockfile change on this branch. The handoff baseline recorded zero OSV adviso
 
 ## Remaining blockers
 
-- CodeQL has not been re-run on `work/careloop-a`. Dispositions above are code-review dispositions pending a new scan.
+- CodeQL has not been re-run on `work/careloop-a`. Dispositions above are code-review dispositions only. None are scanner-verified.
 - Disposable PostgreSQL 16 was not available in this session, so planner database tests were not re-run here.
 - Reset-code purge is not scheduled until Agent D wires it.
 - Production API origin is still a placeholder.
@@ -89,7 +89,71 @@ No lockfile change on this branch. The handoff baseline recorded zero OSV adviso
 - **D:** Schedule `purgeExpiredResetCodes` hourly. No audit-library or schema edits from this branch.
 - **E:** Re-run the security baseline on this branch. Confirm `trustProxy: 1` matches the production proxy hop count. Keep the release API origin gate open until the owner sets it.
 
+## Alert #2 — execution order
+
+Alert #2 (`js/missing-rate-limiting`) was raised against `src/plugins/auth.js` on `ae06d10`, before this branch. On that revision the hook verified the token and loaded the user with no limiter.
+
+On this branch the order is:
+
+1. Public routes return immediately. They are limited in the route handlers.
+2. A missing bearer token returns 401 with no token verification and no user lookup.
+3. `preAuthTokenLimit` runs, keyed by a SHA-256 fingerprint of the bearer token.
+4. `preAuthAddressLimit` runs, keyed by the trusted client address.
+5. Only then does the hook call `verifyAccessToken` and `user.findUnique`.
+6. After a valid, current account is confirmed, `authenticatedApiLimit` runs per user id.
+7. The route handler runs only if none of those limits rejected the request.
+
+This is a code-review disposition. It is **not scanner-verified**. CodeQL has not been re-run on this commit.
+
+## Shared addresses and restarts
+
+Verified by `test/rate-limit-routes.test.js` through real Fastify routes:
+
+- Two authenticated users on the same address do not share a budget. Exhausting one user returns 429; the other still receives 200.
+- Public login attempts from one address share the public auth budget. A different address is not affected.
+- `resetRateLimits()` models a process restart. A previously limited identity succeeds again because buckets live only in process memory.
+- Invalid bearer tokens are rejected before the user lookup.
+
+A household behind one NAT can sign in and use the API independently after authentication. Public signup/login/reset from that same NAT still share the tighter public budgets.
+
+## Distributed limiting and trusted proxies
+
+Current limiter is in-process only.
+
+- Each API instance has its own buckets. N instances multiply the effective limit by about N unless a shared store is added.
+- A process restart or deploy clears buckets. That is fail-open until new buckets fill.
+- No Redis or other shared store is included. Adding one needs owner approval.
+- `trustProxy: 1` trusts exactly one reverse-proxy hop. Production must terminate TLS at that hop and overwrite, not append, a client-supplied `X-Forwarded-For` before it reaches the app.
+- If a second proxy is introduced, `trustProxy` must be revisited. Leaving it at 1 behind two hops makes every client look like the inner proxy.
+- Do not log raw addresses, tokens, emails or care details when a limit is hit.
+
+## Coordination requested
+
+### Agent D — hourly reset-code cleanup
+
+Please schedule `purgeExpiredResetCodes(db)` hourly from `src/scheduler/index.js`.
+
+- Interface: `purgeExpiredResetCodes(db, now = new Date()) => Promise<{ deleted: number }>`
+- Deletes codes with `expiresAt < now` and codes that already have `consumedAt`.
+- A code expiring at exactly `now` is kept.
+- Idempotent. Database errors must propagate.
+- On failure, retry the job and count the failure. Do not log code hashes, emails or care details.
+- A zero-deletion run is normal.
+
+This branch does not mark automated cleanup complete. Scheduling is still open.
+
+### Agent E — fresh scans on this commit
+
+Please run, against the exact Agent A commit on `work/careloop-a`:
+
+- CodeQL JavaScript analysis
+- OSV-Scanner on `package-lock.json`
+- The disposable PostgreSQL 16 planner job from `.github/workflows/planner.yml`
+
+Do not treat the handoff baseline as evidence for this commit. Agent A will reconcile the 43 original findings only after the new CodeQL result is available. Until then every rate-limit disposition remains "remediated in code, not scanner-verified."
+
 ## Verification on this revision
+
 
 | Check | Result |
 | --- | --- |
@@ -99,7 +163,7 @@ No lockfile change on this branch. The handoff baseline recorded zero OSV adviso
 | `python3 -B scripts/security/test_counts.py` | Passed. 3/3. |
 | OSV-Scanner | Unavailable in this environment. Not claimed as a current pass. |
 | Disposable PostgreSQL planner tests | Unavailable. Docker and PostgreSQL were not present. Not claimed as a pass. |
-| CodeQL re-scan on this branch | Not run. Dispositions are pending a new scan by E. |
+| CodeQL re-scan on this branch | Not run. Requested from Agent E. No finding is scanner-verified. |
 
 ## Integration recommendation
 

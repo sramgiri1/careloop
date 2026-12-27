@@ -1,6 +1,13 @@
 import fp from "fastify-plugin";
 import { verifyAccessToken } from "../lib/auth.js";
-import { authenticatedApiLimit, clientAddress, rejectIfLimited } from "../lib/rate-limit.js";
+import {
+  authenticatedApiLimit,
+  clientAddress,
+  preAuthAddressLimit,
+  preAuthTokenLimit,
+  rejectIfLimited,
+  tokenFingerprint,
+} from "../lib/rate-limit.js";
 
 export default fp(async function auth(app) {
   app.decorateRequest("auth", null);
@@ -17,6 +24,15 @@ export default fp(async function auth(app) {
     if (!token) {
       return reply.code(401).send({ error: "Authorization bearer token required" });
     }
+
+    // Bound the expensive verify and user lookup before either runs.
+    // A shared address does not collapse distinct tokens; one address still
+    // cannot force an unbounded number of authorization lookups.
+    const address = clientAddress(req);
+    const byToken = preAuthTokenLimit("pre-auth-token", tokenFingerprint(token));
+    if (byToken.limited) return rejectIfLimited(reply, byToken);
+    const byAddress = preAuthAddressLimit("pre-auth-address", address);
+    if (byAddress.limited) return rejectIfLimited(reply, byAddress);
 
     try {
       const auth = await verifyAccessToken(token);

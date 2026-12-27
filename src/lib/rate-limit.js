@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 // In-process limiter for public auth and authenticated API routes.
 // Deployment assumptions are recorded in docs/AGENT_A_SECURITY_TRIAGE.md.
 // This is not a distributed limiter. Each process keeps its own buckets.
@@ -65,6 +66,12 @@ const apiMax = clamp(process.env.API_RATE_MAX, 60, 600, 300);
 export const authAttemptLimit = rateLimit({ windowMs: authWindowMs, max: authMax });
 export const authCodeLimit = rateLimit({ windowMs: authWindowMs, max: codeMax });
 export const authenticatedApiLimit = rateLimit({ windowMs: apiWindowMs, max: apiMax });
+// Runs before token verification and the user lookup. Token and address budgets
+// are separate so a shared NAT does not collapse distinct sessions, while one
+// address still cannot force an unbounded number of verify/database calls.
+const preAuthMax = clamp(process.env.PRE_AUTH_RATE_MAX, 60, 2000, 1000);
+export const preAuthTokenLimit = rateLimit({ windowMs: apiWindowMs, max: apiMax });
+export const preAuthAddressLimit = rateLimit({ windowMs: apiWindowMs, max: preAuthMax });
 
 export function clientAddress(req) {
   return req.ip || req.socket?.remoteAddress || "unknown";
@@ -76,4 +83,8 @@ export function rejectIfLimited(reply, result) {
     .code(429)
     .header("retry-after", String(seconds))
     .send({ error: "Too many attempts. Try again later." });
+}
+
+export function tokenFingerprint(token) {
+  return crypto.createHash("sha256").update(String(token)).digest("hex").slice(0, 16);
 }
