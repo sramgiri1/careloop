@@ -29,9 +29,6 @@ struct TaskRowView: View {
                         .font(.headline)
                         .foregroundStyle(.primary)
                         .strikethrough(task.status == .done)
-                    if let name = task.recipient?.name {
-                        Text("For \(name)").font(.subheadline.weight(.medium))
-                    }
                     if closed {
                         Text(task.status.rowDescription(completedBy: task.completedBy?.name))
                             .foregroundStyle(task.status == .done ? accent : Color.secondary)
@@ -40,10 +37,9 @@ struct TaskRowView: View {
                             Text(dueLabel(due))
                                 .foregroundStyle(task.isOverdue ? warning : Color.primary)
                         }
-                        Text(owner).foregroundStyle(.secondary)
-                        if task.status == .inProgress {
-                            Text(task.status.label).foregroundStyle(accent)
-                        }
+                        Text(metaLine)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
                         if task.priority == .urgent || task.priority == .high {
                             Text(task.priority == .urgent ? "Urgent" : "High priority")
                                 .fontWeight(.semibold).foregroundStyle(warning)
@@ -65,6 +61,11 @@ struct TaskRowView: View {
         .padding(.vertical, 4)
         .background(CareTheme.card,
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private var metaLine: String {
+        let receiver = task.recipient?.name.map { "For \($0)" }
+        return [receiver, owner].compactMap { $0 }.joined(separator: " · ")
     }
 
     private var owner: String {

@@ -188,6 +188,7 @@ private struct CircleHomeContent: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if !typeSize.isAccessibilitySize { dashboardHeader }
+                if !loading && error == nil { todayStatus }
                 previewSection
                 if !loading && error == nil {
                     NavigationLink {
@@ -262,6 +263,22 @@ private struct CircleHomeContent: View {
                 .font(.footnote)
                 .foregroundStyle(mid)
         }
+    }
+
+    private var todayStatus: some View {
+        HStack(spacing: 8) {
+            statusChip("\(openTaskCount) open", "checklist")
+            statusChip("\(overdueCount) overdue", "exclamationmark.circle")
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func statusChip(_ title: String, _ icon: String) -> some View {
+        Label(title, systemImage: icon)
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, 12)
+            .frame(minHeight: 36)
+            .background(card, in: Capsule())
     }
 
     private var receiverHeader: some View {
@@ -412,11 +429,13 @@ private struct CircleHomeContent: View {
     @ViewBuilder
     private func peopleActions(circle: CareCircle) -> some View {
         if isOrganizer {
-            secondaryActionLink(title: "Care Receivers", icon: "heart.text.square.fill", tint: teal, subtitle: "Manage profiles and invitations", accessibilityIdentifier: "quick-action-care-receivers") {
-                RecipientManagementView()
-            }
-            secondaryActionLink(title: "People & Access", icon: "person.2.fill", tint: teal, subtitle: "Invite helpers and manage access", accessibilityIdentifier: "quick-action-people-access") {
-                MemberListView()
+            HStack(spacing: 10) {
+                secondaryActionLink(title: "Receivers", icon: "heart.text.square.fill", tint: teal, subtitle: "Manage", accessibilityIdentifier: "quick-action-care-receivers") {
+                    RecipientManagementView()
+                }
+                secondaryActionLink(title: "Access", icon: "person.2.fill", tint: teal, subtitle: "Invite", accessibilityIdentifier: "quick-action-people-access") {
+                    MemberListView()
+                }
             }
         } else {
             secondaryActionLink(title: "Care Circle", icon: "person.2.fill", tint: teal, subtitle: "See your support team", accessibilityIdentifier: "quick-action-care-circle") {

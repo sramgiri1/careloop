@@ -17,6 +17,10 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --ignore-scripts
+      - name: Verify application bootstrap
+        run: |
+          npx --no-install prisma generate
+          CARELOOP_SKIP_LISTEN=1 node --input-type=module -e "const m=await import('./src/index.js'); await m.app.ready(); const r=await m.app.inject({method:'GET',url:'/health'}); if(r.statusCode!==200) process.exit(1); await m.app.close();"
       - name: Prepare local PostgreSQL binaries
         run: |
           if ! command -v initdb && ! ls /opt/homebrew/opt/postgresql@*/bin/initdb >/dev/null 2>&1; then
@@ -63,6 +67,17 @@ jobs:
             npx prisma db execute --file "$migration" --schema prisma/schema.prisma
           done
           npx prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --exit-code
+      - name: Verify application bootstrap
+        run: |
+          CARELOOP_SKIP_LISTEN=1 node --input-type=module -e "const m=await import('./src/index.js'); await m.app.ready(); const r=await m.app.inject({method:'GET',url:'/health'}); if(r.statusCode!==200) process.exit(1); await m.app.close();"
+      - name: Verify least-privilege roles
+        run: |
+          if PGPASSWORD=test psql -h localhost -U postgres -d planner -tAc "select to_regclass('"AuditEntry"') is not null" | grep -q t; then
+            PGPASSWORD=test psql -h localhost -U postgres -d planner -v ON_ERROR_STOP=1 -f docs/sql/app-role.sql
+            PGPASSWORD=disposable psql -h localhost -U careloop_app -d planner -c 'delete from "AuditEntry";' && exit 1 || echo "app cannot delete audit evidence"
+          else
+            echo "AuditEntry not present in this disposable schema; role script not applied"
+          fi
       - run: npm test
       - if: always()
         run: npm run check:ios-release-hygiene

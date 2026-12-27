@@ -54,7 +54,7 @@ await app.register(rateLimit, {
   global: true,
   max: 1000,
   timeWindow: "1 minute",
-  ban: 0,
+  ban: -1, // keep returning 429; 0 would switch to 403
 });
 await app.register(authPlugin);
 
@@ -67,10 +67,13 @@ app.register(tasks);
 app.register(appointments);
 app.register(handoffs);
 
-const port = parseInt(process.env.PORT || "3000");
-await app.listen({ port, host: "0.0.0.0" });
-startScheduler(db, app.log);
-console.log(`CareLoop API running on port ${port}`);
+export { app };
+if (process.env.CARELOOP_SKIP_LISTEN !== "1") {
+  const port = parseInt(process.env.PORT || "3000");
+  await app.listen({ port, host: "0.0.0.0" });
+  startScheduler(db, app.log);
+  console.log(`CareLoop API running on port ${port}`);
+}
 
 let shuttingDown = false;
 async function shutdown(signal) {
