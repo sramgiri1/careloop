@@ -80,7 +80,10 @@ export default async function privacy(app) {
         receipts: { select: { version: true, digest: true, acceptedAt: true, method: true } },
       } });
       const memberships = await tx.circleMember.findMany({
-        where: { userId: id }, select: { role: true, joinedAt: true },
+        where: { userId: id }, select: {
+          role: true, joinedAt: true,
+          circle: { select: { id: true, name: true } },
+        },
       });
       return { exportedAt: new Date(), account, memberships };
     }, { isolationLevel: "RepeatableRead" });
