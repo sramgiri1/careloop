@@ -1,44 +1,17 @@
 {
-  "updatedAt": "2026-12-27T16:30:00-05:00",
+  "updatedAt": "2026-12-27T16:35:00-05:00",
   "integrationBranch": "work/careloop-e",
-  "integrationCommit": "ad9cfb29083280c017e6b403c7495841856394a8",
-  "baseline": "ae06d103f40753b174292eb19c730b60adaaa4e0",
-  "targetBranch": "codex/integrated-planner",
-  "productionBranch": "main",
+  "integrationCommit": "e3040fac02f110e971c0c52d591d7e9ca43097a4",
+  "scannedCommit": "e28d43874decfc305c467bca0dcbd4b15c2bec09",
   "releaseDecision": "HOLD",
-  "agents": {
-    "A": {
-      "branch": "work/careloop-a",
-      "sourceCommit": "113ad44a8adf1998a1fc8234038c77397d95e58a",
-      "status": "READY_FOR_INTEGRATION"
-    },
-    "B": {
-      "branch": "work/careloop-b",
-      "sourceCommit": "ab99370de4a95b46ba7bb9f1178e7a92d2dd9e98",
-      "status": "READY_FOR_INTEGRATION"
-    },
-    "C": {
-      "branch": "work/careloop-c",
-      "sourceCommit": "6b0dc23731b8ca9fef1c36304f5761559f34ca92",
-      "status": "READY_FOR_INTEGRATION"
-    },
-    "D": {
-      "branch": "work/careloop-d",
-      "sourceCommit": "3fb4aded2bad864aa5c220b79cdff6c57e95d81c",
-      "status": "READY_FOR_INTEGRATION"
-    },
-    "E": {
-      "branch": "work/careloop-e",
-      "sourceCommit": "ad9cfb29083280c017e6b403c7495841856394a8",
-      "status": "IN_PROGRESS"
-    }
-  },
-  "tests": {
-    "backend": "194/194 PASS",
-    "postgres": "NOT RUN",
-    "codeql": "NOT RUN",
-    "osv": "NOT RUN",
-    "mobsf": "NOT RUN",
-    "ios": "NOT RUN"
+  "ownerVerified": {
+    "postgres": "196/196 PASS",
+    "schema": "PASS",
+    "unsignedIosRelease": "PASS",
+    "releaseHygiene": "PASS",
+    "osv": "0 advisories",
+    "codeqlJavascript": "46 open",
+    "mobsf": "2 high, 3 warning, 1 informational",
+    "masvs": "24 open"
   }
 }

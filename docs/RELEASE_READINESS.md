@@ -1,21 +1,21 @@
 # CareLoop release readiness
 
-**Updated:** 2026-12-27 16:30 PM Eastern
-**Revision:** see `docs/agent-status.json` after this commit
+**Updated:** 2026-12-27 16:35 PM Eastern
+**Revision:** `e3040fac02f110e971c0c52d591d7e9ca43097a4`
 **Recommendation:** HOLD
 
 | Gate | Status | Evidence |
 | --- | --- | --- |
-| Backend integration | PENDING REVIEW | A, B, C and D changes are on `work/careloop-e`. Backend suite passed on this revision. |
-| Database integration | NOT RUN | Disposable PostgreSQL 16 was not available. |
-| iOS build | NOT RUN | No Xcode in this environment. |
-| Automated regression | PENDING REVIEW | Backend passed. iOS, DB, CodeQL, OSV and MobSF not run on this commit. |
-| Security verification | BLOCKED | No fresh CodeQL or OSV on this commit. Prior findings are code-review dispositions only. |
-| Audit readiness | PENDING REVIEW | Inventory written. Role separation and recovery queues not verified. |
-| Privacy readiness | PENDING REVIEW | Export scope and deletion guards reviewed. External erasure not complete. |
-| Internal simulator testing | NOT RUN | Requires macOS/Xcode. |
-| Internal beta | BLOCKED | Scans and release config incomplete. |
-| TestFlight | BLOCKED | Signing and device evidence missing. |
+| Backend integration | PENDING REVIEW | A–D integrated. Owner-verified Postgres 196/196. |
+| Database integration | PASS | Owner-verified schema validation and 196/196. Role separation not verified. |
+| iOS build | PENDING REVIEW | Owner-verified unsigned Release and hygiene. Simulator screenshots not reviewed. |
+| Automated regression | PENDING REVIEW | Backend and Postgres passed. Fresh local suite after the export-model merge not rerun. |
+| Security verification | BLOCKED | 46 JS CodeQL findings open. MobSF 2 high / 3 warning / 1 info. OSV 0. |
+| Audit readiness | PENDING REVIEW | Inventory written. Recovery and role separation not verified on a live role split. |
+| Privacy readiness | PENDING REVIEW | Export and deletion guards reviewed. External erasure still pending by design. |
+| Internal simulator testing | NOT RUN | No screenshots retrieved. |
+| Internal beta | BLOCKED | Security findings and API origin remain open. |
+| TestFlight | BLOCKED | Device and signing evidence missing. |
 | App Store production release | BLOCKED | Do not release. |
 
 No legal compliance or certification is claimed.
