@@ -56,3 +56,34 @@ OSV result from the handoff baseline: zero unique advisory IDs. No lockfile chan
 
 - None for this change set. No schema, privacy-route, or audit-library edits.
 - B may want the new notification-privacy assertions when validating widget and lock-screen redaction.
+
+## Follow-up enhancements (same branch)
+
+### Auth rate limiting
+Public signup, login, and password-reset endpoints now reject excess attempts from the same address with HTTP 429 and a `Retry-After` header.
+
+- Login and signup: 10 attempts per 15 minutes
+- Reset request, verify, and complete: 5 attempts per 15 minutes
+- Limits are independent per route and per address
+- Covered by `test/rate-limit.test.js`
+
+### Retention cleanup
+`purgeExpiredResetCodes` removes expired and already-consumed password reset codes and leaves active codes untouched. Covered by `test/retention.test.js`.
+
+Scheduling the cleanup is owned by Agent D (`src/scheduler/index.js`). Suggested cadence: hourly. The function is idempotent.
+
+### Original enhancement list — status from this agent
+
+| Item | Status |
+| --- | --- |
+| Notification preview redaction tests | Done on this branch |
+| Auth rate limiting | Done on this branch |
+| Expired reset-code cleanup function | Done; scheduling depends on D |
+| Account deletion and export | Already implemented; owned by C. Not modified. |
+| Empty states and first-run UX | iOS; owned by B |
+| Lock-screen and widget redaction | iOS; owned by B |
+| Sentry / production telemetry | Not started; needs an owner decision on the vendor and scrubbing rules |
+| Physical-device TestFlight | Requires a signed device; not done here |
+| Accessibility pass | iOS; owned by B |
+| Certificate pinning decision | Still open; owner decision |
+| Production API origin | Still a placeholder; owned with E |

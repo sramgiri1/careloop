@@ -20,6 +20,12 @@ import {
 } from "../lib/auth.js";
 import { auditPrincipal } from "../lib/audit.js";
 import { registerAccount, termsAcceptanceFromPayload } from "../lib/legal.js";
+import { authAttemptLimit, authCodeLimit } from "../lib/rate-limit.js";
+
+function limited(reply, result) {
+  const seconds = Math.max(1, Math.ceil(result.retryAfterMs / 1000));
+  return reply.code(429).header("retry-after", String(seconds)).send({ error: "Too many attempts. Try again later." });
+}
 
 async function fetchUserWithMemberships(db, id) {
   const user = await db.user.findUnique({
@@ -142,6 +148,8 @@ export default async function authRoutes(app) {
   app.post("/auth/oauth/:provider/callback", { config: { public: true } }, handleOAuthCallback);
 
   app.post("/auth/signup", { config: { public: true } }, async (req, reply) => {
+    const attempt = authAttemptLimit("signup", req.ip);
+    if (attempt.limited) return limited(reply, attempt);
     const { email, name, password, phone } = req.body ?? {};
     const normalizedEmail = normalizeEmail(email);
     if (!normalizedEmail || !name?.trim() || !password || password.trim().length < 8) {
@@ -170,6 +178,8 @@ export default async function authRoutes(app) {
   });
 
   app.post("/auth/login", { config: { public: true } }, async (req, reply) => {
+    const attempt = authAttemptLimit("login", req.ip);
+    if (attempt.limited) return limited(reply, attempt);
     const { email, password } = req.body ?? {};
     const normalizedEmail = normalizeEmail(email);
     if (!normalizedEmail || !password) {
@@ -284,6 +294,8 @@ export default async function authRoutes(app) {
   });
 
   app.post("/auth/forgot-password/request", { config: { public: true } }, async (req, reply) => {
+    const attempt = authCodeLimit("reset-request", req.ip);
+    if (attempt.limited) return limited(reply, attempt);
     const { email } = req.body ?? {};
     const normalizedEmail = normalizeEmail(email);
     if (!normalizedEmail) return reply.code(400).send({ error: "email is required" });
@@ -324,6 +336,8 @@ export default async function authRoutes(app) {
   });
 
   app.post("/auth/forgot-password/verify", { config: { public: true } }, async (req, reply) => {
+    const attempt = authCodeLimit("reset-verify", req.ip);
+    if (attempt.limited) return limited(reply, attempt);
     const { email, code } = req.body ?? {};
     const normalizedEmail = normalizeEmail(email);
     if (!normalizedEmail || !code) {
@@ -350,6 +364,8 @@ export default async function authRoutes(app) {
   });
 
   app.post("/auth/forgot-password/reset", { config: { public: true } }, async (req, reply) => {
+    const attempt = authCodeLimit("reset-complete", req.ip);
+    if (attempt.limited) return limited(reply, attempt);
     const { email, code, password } = req.body ?? {};
     const normalizedEmail = normalizeEmail(email);
     if (!normalizedEmail || !code || !password || password.trim().length < 8) {
