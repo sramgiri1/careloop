@@ -1,46 +1,44 @@
 {
-  "updatedAt": "2026-12-27T15:40:00-05:00",
+  "updatedAt": "2026-12-27T16:30:00-05:00",
   "integrationBranch": "work/careloop-e",
-  "integrationCommit": "0a4e954d8dd1602f6859be0c1d21439651afd23a",
+  "integrationCommit": "ad9cfb29083280c017e6b403c7495841856394a8",
   "baseline": "ae06d103f40753b174292eb19c730b60adaaa4e0",
   "targetBranch": "codex/integrated-planner",
   "productionBranch": "main",
   "releaseDecision": "HOLD",
   "agents": {
     "A": {
-      "name": "Backend Security Engineer",
       "branch": "work/careloop-a",
       "sourceCommit": "113ad44a8adf1998a1fc8234038c77397d95e58a",
-      "integratedCommit": "dfba54cca39c0b17a7b86e24e5c1ed96fef6bf26",
       "status": "READY_FOR_INTEGRATION"
     },
     "B": {
-      "name": "iOS Security, UI and UX Engineer",
       "branch": "work/careloop-b",
-      "sourceCommit": null,
-      "integratedCommit": null,
-      "status": "NOT_STARTED"
+      "sourceCommit": "ab99370de4a95b46ba7bb9f1178e7a92d2dd9e98",
+      "status": "READY_FOR_INTEGRATION"
     },
     "C": {
-      "name": "Privacy and Account Lifecycle Engineer",
       "branch": "work/careloop-c",
-      "sourceCommit": null,
-      "integratedCommit": null,
-      "status": "NOT_STARTED"
+      "sourceCommit": "6b0dc23731b8ca9fef1c36304f5761559f34ca92",
+      "status": "READY_FOR_INTEGRATION"
     },
     "D": {
-      "name": "Database, Audit and Reliability Engineer",
       "branch": "work/careloop-d",
-      "sourceCommit": "445dacb94db8845099448cb8c0a8452ec9f1905b",
-      "integratedCommit": "0a4e954d8dd1602f6859be0c1d21439651afd23a",
+      "sourceCommit": "3fb4aded2bad864aa5c220b79cdff6c57e95d81c",
       "status": "READY_FOR_INTEGRATION"
     },
     "E": {
-      "name": "Central Integration and Release Manager",
       "branch": "work/careloop-e",
-      "sourceCommit": "0a4e954d8dd1602f6859be0c1d21439651afd23a",
-      "integratedCommit": "0a4e954d8dd1602f6859be0c1d21439651afd23a",
+      "sourceCommit": "ad9cfb29083280c017e6b403c7495841856394a8",
       "status": "IN_PROGRESS"
     }
+  },
+  "tests": {
+    "backend": "194/194 PASS",
+    "postgres": "NOT RUN",
+    "codeql": "NOT RUN",
+    "osv": "NOT RUN",
+    "mobsf": "NOT RUN",
+    "ios": "NOT RUN"
   }
 }
