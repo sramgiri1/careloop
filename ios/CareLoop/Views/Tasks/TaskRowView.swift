@@ -65,7 +65,7 @@ struct TaskRowView: View {
 
     private var metaLine: String {
         let receiver = task.recipient?.name.map { "For \($0)" }
-        return [receiver, owner].compactMap { $0 }.joined(separator: " · ")
+        return [receiver, Optional(owner)].compactMap { $0 }.joined(separator: " · ")
     }
 
     private var owner: String {
