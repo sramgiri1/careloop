@@ -1,5 +1,5 @@
 import "dotenv/config";
-import Fastify         from "fastify";
+import Fastify, { LogController } from "fastify";
 import cors            from "@fastify/cors";
 import formbody        from "@fastify/formbody";
 import { PrismaClient } from "@prisma/client";
@@ -18,7 +18,7 @@ import { startScheduler } from "./scheduler/index.js";
 import { assertProductionEnvironment } from "./lib/env.js";
 
 const app = Fastify({
-  disableRequestLogging: true,
+  logController: new LogController({ disableRequestLogging: true }),
   logger: { serializers: {
     req: req => ({ method: req.method }),
     err: () => ({ message: "Request failed" }),
