@@ -37,7 +37,7 @@ struct OnboardingView: View {
     private let pageBackground = Color(red: 0.96, green: 0.97, blue: 0.99)
     private let inputBorder = Color(red: 0.84, green: 0.89, blue: 0.94)
     private let secondaryText = Color(red: 0.61, green: 0.69, blue: 0.77)
-    private let accent = Color(red: 0.11, green: 0.76, blue: 0.72)
+    private let accent = CareTheme.accent
     private let accent2 = Color(red: 0.10, green: 0.53, blue: 0.83)
     private let caution = Color(red: 0.99, green: 0.63, blue: 0.09)
 
@@ -323,7 +323,7 @@ struct OnboardingView: View {
         VStack(spacing: 0) {
             Text("Enter the 6-digit code we sent you")
                 .font(.system(size: 17, weight: .medium, design: .rounded))
-                .foregroundStyle(Color(red: 0.26, green: 0.35, blue: 0.46))
+                .foregroundStyle(CareTheme.accent.opacity(0.72))
                 .padding(.top, 8)
                 .frame(maxWidth: .infinity)
                 .multilineTextAlignment(.center)
@@ -346,7 +346,7 @@ struct OnboardingView: View {
                 Text("Resend code in")
                     .foregroundStyle(secondaryText)
                 Text("\(forgotResendSeconds)s")
-                    .foregroundStyle(Color(red: 0.26, green: 0.35, blue: 0.46))
+                    .foregroundStyle(CareTheme.accent.opacity(0.72))
                     .fontWeight(.bold)
             }
             .font(.system(size: 16, weight: .medium, design: .rounded))
@@ -446,7 +446,7 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(createAcceptedTerms ? "Terms accepted" : "Review required")
                     .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .foregroundStyle(createAcceptedTerms ? accent : Color(red: 0.26, green: 0.35, blue: 0.46))
+                    .foregroundStyle(createAcceptedTerms ? accent : CareTheme.accent.opacity(0.72))
 
                 Button {
                     presentTermsAndConditions()
@@ -683,7 +683,7 @@ struct OnboardingView: View {
 
             Text(text)
                 .font(.system(size: 16, weight: .medium, design: .rounded))
-                .foregroundStyle(Color(red: 0.26, green: 0.35, blue: 0.46))
+                .foregroundStyle(CareTheme.accent.opacity(0.72))
                 .multilineTextAlignment(.leading)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -746,7 +746,7 @@ struct OnboardingView: View {
                         .overlay(
                             Text(character(at: index))
                                 .font(.system(size: 28, weight: .bold, design: .rounded))
-                                .foregroundStyle(Color(red: 0.26, green: 0.35, blue: 0.46))
+                                .foregroundStyle(CareTheme.accent.opacity(0.72))
                         )
                 }
             }
