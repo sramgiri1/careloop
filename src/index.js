@@ -2,6 +2,7 @@ import "dotenv/config";
 import Fastify, { LogController } from "fastify";
 import cors            from "@fastify/cors";
 import formbody        from "@fastify/formbody";
+import rateLimit       from "@fastify/rate-limit";
 import { PrismaClient } from "@prisma/client";
 
 import { auditedClient, installAudit } from "./lib/audit.js";
@@ -49,6 +50,12 @@ app.decorate("db", db);
 
 await app.register(cors);
 await app.register(formbody);
+await app.register(rateLimit, {
+  global: true,
+  max: 1000,
+  timeWindow: "1 minute",
+  ban: 0,
+});
 await app.register(authPlugin);
 
 app.register(health);
