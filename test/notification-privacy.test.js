@@ -158,3 +158,18 @@ test("deletion-requested accounts suppress notifications without leaking details
   assert.equal(audit.length, 0);
   assert.ok(!JSON.stringify(result).includes(secret));
 });
+
+test("password and deletion markers are not returned on a sanitized account", async () => {
+  const { sanitizeUser } = await import("../src/lib/auth.js");
+  const secret = "hash-" + randomUUID();
+  const safe = sanitizeUser({
+    id: "u",
+    email: "synthetic@example.invalid",
+    passwordHash: secret,
+    deletionRequestedAt: new Date(),
+    name: "Synthetic",
+  });
+  assert.equal(safe.passwordHash, undefined);
+  assert.equal(safe.deletionRequestedAt, undefined);
+  assert.ok(!JSON.stringify(safe).includes(secret));
+});

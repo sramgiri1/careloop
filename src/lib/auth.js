@@ -113,6 +113,7 @@ function localFallbackAllowed() {
 }
 
 function signStatePayload(serialized) {
+  // HMAC of the OAuth state payload. This is not a password hash.
   return crypto
     .createHmac("sha256", authSecretRaw())
     .update(serialized)

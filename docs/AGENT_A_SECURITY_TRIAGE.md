@@ -1,89 +1,106 @@
 # Agent A — API security triage
 
-**Assignment:** A · API security  
-**Base SHA:** ae06d103f40753b174292eb19c730b60adaaa4e0  
-**Branch:** work/careloop-a  
+**Assignment:** A · API security
+**Base SHA:** ae06d103f40753b174292eb19c730b60adaaa4e0
+**Branch:** work/careloop-a
 **Date:** 2026-12-27
 
 ## Scope owned
 
 Server routes and libraries outside the files owned by C (`src/routes/privacy.js`, `src/lib/deletion.js`, `scripts/resolve-deletion.js`) and D (`src/lib/audit*.js`, `scripts/review-audit.js`, `src/scheduler/index.js`, `test/audit.test.js`, Prisma schema and migrations). Dependency manifests and notification privacy tests are in scope.
 
-## CodeQL JavaScript results
+## Completed on this branch
 
-The handoff records 43 JavaScript product results from the security baseline run. The GitHub code-scanning API returned no open alerts for this repository through the connected account, so the individual SARIF findings could not be retrieved in this session. A manual review of the owned server routes and libraries was performed against the classes of issue CodeQL typically reports for this stack.
+- Notification preview regression coverage for private, balanced and detailed alerts, email fallback, revoked access and deletion-requested accounts.
+- Production rate limiting on public signup, login, social, OAuth start/callback and password-reset routes.
+- Authenticated API rate limit in the auth plugin, keyed by user id.
+- One-hop `trustProxy` so `req.ip` is the client behind a reverse proxy.
+- Idempotent `purgeExpiredResetCodes` with boundary, repeat, failure and concurrency tests.
+- Test isolation for synthetic multi-user flows without weakening production limits.
 
-### Manual review summary (owned code)
+## CodeQL JavaScript review
 
-| Area | Finding | Disposition |
-| --- | --- | --- |
-| Auth token issuance and verification (`src/lib/auth.js`) | HS256 JWT with issuer, audience, subject, issued-at and expiry; authVersion checked on every request | No change. Matches current design. |
-| Password hashing (`src/lib/auth.js`) | scrypt with per-password salt and timing-safe compare | No change. |
-| Password reset codes | `crypto.randomInt`; codes hashed before storage; prior codes consumed | No change. |
-| Auth plugin (`src/plugins/auth.js`) | Bearer required; deletion-requested and version-mismatched tokens rejected | No change. |
-| OAuth callback redirect URI (`src/routes/auth.js`) | Falls back to forwarded headers only when `PUBLIC_API_BASE_URL` is unset. Production env validation requires an https public URL. | Accepted for non-production; production is gated. |
-| Error responses in routes | Several routes return `error.message` for expected domain errors. Messages are application-controlled strings, not stack traces. | No change in owned routes. |
-| Notification content (`src/lib/push.js`) | `private` and `balanced` previews omit task titles and names from the alert. Email always uses a generic subject and body. Access is re-checked at dispatch. Deletion-requested users are suppressed. | Regression tests added. |
-| Push token uniqueness (`src/routes/users.js`) | Reassigning a token clears it from other accounts and resets their preview to `private`. | Existing behavior preserved. |
-| Dependency lockfile | Handoff records zero OSV advisories. Lockfile and direct dependencies reviewed; no upgrade required for this assignment. | Rechecked; no action. |
+Source: GitHub Code Scanning on `codex/integrated-planner` at `ae06d103f40753b174292eb19c730b60adaaa4e0`.
+Baseline workflow: https://github.com/sramgiri1/careloop/actions/runs/52144589815
+43 JavaScript product results. Raw SARIF is not stored in this repository.
 
-### Overlaps routed to other agents
+| Alerts | Rule | Disposition | Owner | Verification |
+| --- | --- | --- | --- | --- |
+| 1 | `js/insufficient-password-hash` on `createOAuthState` | False positive. The flagged call is HMAC-SHA256 of an OAuth state payload, not a password hash. Passwords use scrypt with a per-password salt and a timing-safe compare. | A | Code review. No production risk accepted. |
+| 7, 8, 9 | `js/missing-rate-limiting` on signup, login, social | Fixed on this branch. Public attempt limit remains 10 per 15 minutes per client address. | A | `test/rate-limit.test.js`. Pending CodeQL re-scan on this branch. |
+| 3, 5, 6 | `js/missing-rate-limiting` on OAuth start and callback | Fixed on this branch with the same public attempt limit. | A | Limiter unit coverage. Pending re-scan. |
+| 2 | `js/missing-rate-limiting` on the auth plugin | Fixed on this branch. Authenticated requests are limited to 300 per minute per user. | A | `test/rate-limit.test.js`. Pending re-scan. |
+| 4, 10–43 | `js/missing-rate-limiting` on appointments, handoffs, users, tasks and circles | Fixed on this branch by the authenticated limiter in the auth plugin. These routes are not public. | A | Pending re-scan. No route-specific limit was added where the shared authenticated limit already applies. |
 
-- Account deletion, export scope, and pending-receipt behavior belong to **C**. Notification suppression already checks `deletionRequestedAt`; no change was made to deletion or privacy routes.
-- Audit entry shape, privileged review, and scheduler recovery belong to **D**. Notification audit calls use the existing `record` helper and were not modified.
-- iOS widget redaction, MobSF, and Swift CodeQL results belong to **B**.
+No finding in this set was closed by independently accepting unresolved production risk.
+Swift CodeQL and MobSF results belong to Agent B.
 
-## Regression coverage added
+## Rate limiting — production assumptions
 
-`test/notification-privacy.test.js` now also asserts:
+- Limits are in-process. Multiple backend instances do not share buckets. A shared store was not added because it would introduce new infrastructure without owner approval.
+- Process restart clears buckets. That is fail-open for a short window and is documented here.
+- `trustProxy: 1` trusts a single reverse-proxy hop. A second untrusted hop must not be introduced without revisiting this setting.
+- Public auth limits are per client address. Legitimate users behind one NAT can share a budget. The 50-user regression uses distinct synthetic addresses; production limits were not raised to make that test pass.
+- Authenticated limits are per user id, so a shared address does not lock out a whole household after sign-in.
+- Expired buckets are pruned. The map is capped at 10,000 keys.
+- `Retry-After` is always at least 1 second. Responses do not echo the client address or account.
+- Env overrides are clamped. They cannot disable the limiter or raise auth limits above 20 per window.
+- Limit hits are not logged with addresses, emails or care details.
 
-- `private` and `balanced` push alerts never include the task title
-- detailed preview still includes the title (positive control)
-- email fallback never includes the task title even when the user preference is detailed
-- deletion-requested accounts are suppressed without writing an audit entry or returning the sensitive value
+## Password reset-code retention
+
+`purgeExpiredResetCodes(db, now)` deletes codes whose `expiresAt` is before `now` and codes that already have `consumedAt`. A code that expires at exactly `now` is kept. The function is idempotent. Database errors propagate. It does not log code values.
+
+**Not complete as an automated job.** Agent D owns `src/scheduler/index.js`. Requested contract:
+
+- Call `purgeExpiredResetCodes(db)` hourly.
+- On failure, leave the job retryable and record a privacy-safe failure count. Do not log code hashes or emails.
+- A successful run with zero deletions is normal.
+
+## Notification and authentication privacy
+
+Covered by `test/notification-privacy.test.js`:
+
+- Private and balanced alerts omit the task title.
+- Detailed preview still includes it.
+- Email fallback stays generic even when the preference is detailed.
+- Revoked access cancels the reminder without a sent event.
+- Deletion-requested accounts are suppressed.
+- Sanitized account responses omit `passwordHash` and `deletionRequestedAt`.
+
+Expired-session revocation is already asserted in the sprint2 logout test. Account-switch push-token clearing remains in `src/routes/users.js`.
 
 ## Dependency scan
 
-OSV result from the handoff baseline: zero unique advisory IDs. No lockfile changes were made.
+No lockfile change on this branch. The handoff baseline recorded zero OSV advisory IDs. `npm audit` is recorded in the agent report for this revision. A fresh OSV run against this commit is required before treating the dependency result as current for `work/careloop-a`.
 
-## Remaining risks
+## Remaining blockers
 
-- The 43 CodeQL product results could not be individually dispositioned from the private SARIF. E should re-export the counts and, if authorized, share the private finding list so any residual issues in owned files can be fixed or explicitly accepted.
-- Production API origin is still a placeholder (tracked by E / MASVS-NETWORK-1).
-- Certificate pinning decision remains open (MASVS-NETWORK-2).
+- CodeQL has not been re-run on `work/careloop-a`. Dispositions above are code-review dispositions pending a new scan.
+- Disposable PostgreSQL 16 was not available in this session, so planner database tests were not re-run here.
+- Reset-code purge is not scheduled until Agent D wires it.
+- Production API origin is still a placeholder.
+- Certificate pinning remains an owner decision.
 
 ## Integration dependencies
 
-- None for this change set. No schema, privacy-route, or audit-library edits.
-- B may want the new notification-privacy assertions when validating widget and lock-screen redaction.
+- **B:** Swift cleartext-logging and cleartext-transmission alerts (Code Scanning 44–46) and widget/lock-screen redaction.
+- **C:** No privacy-route or deletion-library edits. Deletion-requested suppression already checks `deletionRequestedAt`.
+- **D:** Schedule `purgeExpiredResetCodes` hourly. No audit-library or schema edits from this branch.
+- **E:** Re-run the security baseline on this branch. Confirm `trustProxy: 1` matches the production proxy hop count. Keep the release API origin gate open until the owner sets it.
 
-## Follow-up enhancements (same branch)
+## Verification on this revision
 
-### Auth rate limiting
-Public signup, login, and password-reset endpoints now reject excess attempts from the same address with HTTP 429 and a `Retry-After` header.
-
-- Login and signup: 10 attempts per 15 minutes
-- Reset request, verify, and complete: 5 attempts per 15 minutes
-- Limits are independent per route and per address
-- Covered by `test/rate-limit.test.js`
-
-### Retention cleanup
-`purgeExpiredResetCodes` removes expired and already-consumed password reset codes and leaves active codes untouched. Covered by `test/retention.test.js`.
-
-Scheduling the cleanup is owned by Agent D (`src/scheduler/index.js`). Suggested cadence: hourly. The function is idempotent.
-
-### Original enhancement list — status from this agent
-
-| Item | Status |
+| Check | Result |
 | --- | --- |
-| Notification preview redaction tests | Done on this branch |
-| Auth rate limiting | Done on this branch |
-| Expired reset-code cleanup function | Done; scheduling depends on D |
-| Account deletion and export | Already implemented; owned by C. Not modified. |
-| Empty states and first-run UX | iOS; owned by B |
-| Lock-screen and widget redaction | iOS; owned by B |
-| Sentry / production telemetry | Not started; needs an owner decision on the vendor and scrubbing rules |
-| Physical-device TestFlight | Requires a signed device; not done here |
-| Accessibility pass | iOS; owned by B |
-| Certificate pinning decision | Still open; owner decision |
-| Production API origin | Still a placeholder; owned with E |
+| `npm test` | Passed. 184/184. Previous handoff baseline was 169/169; the prior Agent A revision was 172/174. |
+| Focused security tests | Passed. Rate limit, retention and notification privacy. |
+| `npm audit` | Passed. 0 vulnerabilities. |
+| `python3 -B scripts/security/test_counts.py` | Passed. 3/3. |
+| OSV-Scanner | Unavailable in this environment. Not claimed as a current pass. |
+| Disposable PostgreSQL planner tests | Unavailable. Docker and PostgreSQL were not present. Not claimed as a pass. |
+| CodeQL re-scan on this branch | Not run. Dispositions are pending a new scan by E. |
+
+## Integration recommendation
+
+HOLD for release. Ready for review and combination on `work/careloop-a` once E re-scans and D accepts the cleanup contract. Do not merge solely on this document.

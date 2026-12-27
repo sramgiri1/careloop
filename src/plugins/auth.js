@@ -1,5 +1,6 @@
 import fp from "fastify-plugin";
 import { verifyAccessToken } from "../lib/auth.js";
+import { authenticatedApiLimit, clientAddress, rejectIfLimited } from "../lib/rate-limit.js";
 
 export default fp(async function auth(app) {
   app.decorateRequest("auth", null);
@@ -31,6 +32,8 @@ export default fp(async function auth(app) {
       if ((user.authVersion ?? 0) !== (auth.tokenVersion ?? 0)) {
         return reply.code(401).send({ error: "Access token has been revoked" });
       }
+      const limited = authenticatedApiLimit("api", auth.userId);
+      if (limited.limited) return rejectIfLimited(reply, limited);
       req.auth = auth;
       req.userId = auth.userId;
     } catch {
