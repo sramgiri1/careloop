@@ -346,7 +346,11 @@ struct AccountPrivacyView: View {
     private struct Acceptance: Decodable { let acceptedAt: Date }
     private struct Submission: Decodable { let receipt: String }
     private struct Export: Codable {
-        struct Membership: Codable { let role, joinedAt: String }
+        struct Circle: Codable { let id, name: String }
+        struct Membership: Codable {
+            let role, joinedAt: String
+            let circle: Circle?
+        }
         struct Agreement: Codable { let version, digest, method, acceptedAt: String }
         struct Account: Codable {
             let name, email, createdAt, notificationPreview: String
