@@ -1,0 +1,47 @@
+{
+  "updatedAt": "2026-12-27T15:30:00-05:00",
+  "integrationBranch": "work/careloop-e",
+  "integrationCommit": "dfba54cca39c0b17a7b86e24e5c1ed96fef6bf26",
+  "baseline": "ae06d103f40753b174292eb19c730b60adaaa4e0",
+  "targetBranch": "codex/integrated-planner",
+  "productionBranch": "main",
+  "releaseDecision": "HOLD",
+  "agents": {
+    "A": {
+      "name": "Backend Security Engineer",
+      "branch": "work/careloop-a",
+      "sourceCommit": "113ad44a8adf1998a1fc8234038c77397d95e58a",
+      "integratedCommit": "dfba54cca39c0b17a7b86e24e5c1ed96fef6bf26",
+      "status": "READY_FOR_INTEGRATION",
+      "tests": "189/189 passed on integrated revision"
+    },
+    "B": {
+      "name": "iOS Security, UI and UX Engineer",
+      "branch": "work/careloop-b",
+      "sourceCommit": null,
+      "integratedCommit": null,
+      "status": "NOT_STARTED"
+    },
+    "C": {
+      "name": "Privacy and Account Lifecycle Engineer",
+      "branch": "work/careloop-c",
+      "sourceCommit": null,
+      "integratedCommit": null,
+      "status": "NOT_STARTED"
+    },
+    "D": {
+      "name": "Database, Audit and Reliability Engineer",
+      "branch": "work/careloop-d",
+      "sourceCommit": null,
+      "integratedCommit": null,
+      "status": "NOT_STARTED"
+    },
+    "E": {
+      "name": "Central Integration and Release Manager",
+      "branch": "work/careloop-e",
+      "sourceCommit": "dfba54cca39c0b17a7b86e24e5c1ed96fef6bf26",
+      "integratedCommit": "dfba54cca39c0b17a7b86e24e5c1ed96fef6bf26",
+      "status": "IN_PROGRESS"
+    }
+  }
+}
