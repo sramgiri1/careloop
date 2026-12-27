@@ -1,4 +1,5 @@
 import { expireEvidence, recoverRevocations } from "../lib/audit.js";
+import { purgeExpiredResetCodes } from "../lib/retention.js";
 import cron from "node-cron";
 import { logEvent } from "../lib/roles.js";
 import { sendDailyDigest, sendReminderNotifications } from "../lib/push.js";
@@ -389,6 +390,12 @@ export async function processRecurringOccurrences(db) {
   }
 }
 
+export async function purgeExpiredResetCodesJob(db, logger = console, now = new Date()) {
+  const result = await purgeExpiredResetCodes(db, now);
+  logger.info?.({ deleted: result.deleted }, "Expired reset codes purged");
+  return result;
+}
+
 export function startScheduler(db, logger = console) {
   if (process.env.DISABLE_SCHEDULER === "true") {
     logger.info?.("CareLoop scheduler disabled via DISABLE_SCHEDULER=true");
@@ -437,6 +444,13 @@ export function startScheduler(db, logger = console) {
         await processRecurringOccurrences(db);
       } catch (error) {
         logger.error?.( "processRecurringOccurrences failed");
+      }
+    }),
+    cron.schedule("0 * * * *", async () => {
+      try {
+        await purgeExpiredResetCodesJob(db, logger);
+      } catch (error) {
+        logger.error?.("purgeExpiredResetCodes failed");
       }
     }),
   ];
