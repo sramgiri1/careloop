@@ -1,4 +1,5 @@
 """Run inside the disposable, network-disabled MobSF container."""
+from collections import Counter
 import os
 import time
 
@@ -45,6 +46,16 @@ def scan():
         if not isinstance(card.get(key), list):
             raise SystemExit("Incomplete MobSF scorecard.")
         totals[key] = len(card[key])
+        # Restrict labels to a fixed vocabulary. Never echo descriptions, file paths or strings.
+        categories = {"code": "source", "permissions": "configuration", "network": "transport",
+                      "files": "storage", "trackers": "privacy", "secrets": "data handling"}
+        counts = Counter(categories.get(item.get("section"), "other") for item in card[key])
+        if counts:
+            print(f"MobSF {key}: " + ", ".join(f"{v} {k}" for k, v in sorted(counts.items())))
+    if os.environ.get("SAVE_LOCAL_SCORECARD") == "1":
+        import json
+        with open("/tmp/scorecard.json", "x") as stream:
+            json.dump(card, stream, indent=2)
     print("MobSF Swift source: " + ", ".join(f"{v} {k}" for k, v in totals.items()))
     print("review=" + str(sum(totals[k] for k in ("high", "warning", "hotspot"))))
 

@@ -95,7 +95,7 @@ jobs:
         with:
           scan-args: |-
             --format=json
-            --output=osv-results.json
+            --output-file=osv-results.json
             --lockfile=package-lock.json
       - id: count
         env:
@@ -133,6 +133,7 @@ jobs:
           persist-credentials: false
       - id: check
         run: |
+          python3 -B scripts/security/test_counts.py
           python3 scripts/security/masvs.py | tee -a "$GITHUB_STEP_SUMMARY" "$GITHUB_OUTPUT.tmp"
           grep -E '^(pending|endpoint)=' "$GITHUB_OUTPUT.tmp" >> "$GITHUB_OUTPUT"
 

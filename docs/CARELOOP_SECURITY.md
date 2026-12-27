@@ -39,3 +39,11 @@ A successful job indicates a completed check. The summary separates scanner find
 - MobSF runs inside an ephemeral container without network access. It inspects the tracked iOS source ZIP and its scorecard. It does not assess the signed IPA or runtime behavior. Network-dependent reputation checks are outside scope.
 - OSV-Scanner checks the npm lockfile against published advisories. Package metadata is queried against OSV. To review the full dependency report locally use OSV-Scanner v2 with the same lockfile.
 - The MASVS job validates the register and a limited set of configuration properties. The existing planner suite provides separate evidence through widget redaction, shortcut authorization, private appointment and revoked-access tests. Record the workflow run and fixture scope during review.
+
+## Private triage
+
+Use the exact commit listed on the workflow. CodeQL findings are grouped by their primary location. Test code can still point to behavior that affects the application. Review the GitHub Security tab with the branch filter set to the scanned branch.
+
+For the npm report, use OSV-Scanner v2.8.1 locally with `osv-scanner scan source --lockfile=package-lock.json`. Prioritize supported dependency upgrades and rerun regression tests. An advisory ID can cover multiple package versions. The workflow counts each ID once and assigns each affected name/version pair to direct runtime, transitive runtime, development-only or unclassified, in that order.
+
+For the MobSF scorecard, use Docker and `bash scripts/security/mobsf.sh --local-scorecard` from the checkout root. This optional local mode writes a restricted, unique file under the user's home directory. Treat it as sensitive and remove it after review. It is disabled in CI. The automated job prints only counts with fixed category labels. A source scorecard does not demonstrate runtime impact.
