@@ -25,7 +25,7 @@ export default fp(async function auth(app) {
       const user = await app.db.user.findUnique({
         where: { id: auth.userId },
       });
-      if (!user) {
+      if (!user || user.deletionRequestedAt) {
         return reply.code(401).send({ error: "Invalid access token" });
       }
       if ((user.authVersion ?? 0) !== (auth.tokenVersion ?? 0)) {

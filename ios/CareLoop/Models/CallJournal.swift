@@ -42,6 +42,23 @@ final class CallJournal: ObservableObject {
         file = nil
     }
 
+    private static func ownerPrefix(_ id: String) -> String {
+        SHA256.hash(data: Data(id.utf8)).map { String(format: "%02x", $0) }.joined() + "-"
+    }
+
+    // Older releases used only a combined digest. Migrate a file once its
+    // owner is known. Never guess ownership on a shared device.
+    func eraseAccount(_ id: String) throws {
+        lock()
+        guard let directory, !id.isEmpty else { throw Failure.invalid }
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: directory.path) else { return }
+        let files = try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        for url in files where url.lastPathComponent.hasPrefix(Self.ownerPrefix(id)) && url.pathExtension == "json" {
+            try fm.removeItem(at: url)
+        }
+    }
+
     func load(userID: String, circleID: String, receiverID: String) throws {
         lock()
         let ids = [userID, circleID, receiverID]
@@ -49,11 +66,15 @@ final class CallJournal: ObservableObject {
         else { throw Failure.invalid }
         let digest = SHA256.hash(data: try JSONEncoder().encode(ids))
         let name = digest.map { String(format: "%02x", $0) }.joined()
-        let url = directory.appendingPathComponent(name).appendingPathExtension("json")
+        let legacy = directory.appendingPathComponent(name).appendingPathExtension("json")
+        let url = directory.appendingPathComponent(Self.ownerPrefix(userID) + name).appendingPathExtension("json")
         let fm = FileManager.default
         try fm.createDirectory(at: directory, withIntermediateDirectories: true,
                                attributes: [.protectionKey: FileProtectionType.complete])
         try protect(directory)
+        if fm.fileExists(atPath: legacy.path), !fm.fileExists(atPath: url.path) {
+            try fm.moveItem(at: legacy, to: url)
+        }
         do {
             let data = try Data(contentsOf: url)
             try protect(url)

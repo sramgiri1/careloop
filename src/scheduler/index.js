@@ -1,3 +1,4 @@
+import { expireEvidence, recoverRevocations } from "../lib/audit.js";
 import cron from "node-cron";
 import { logEvent } from "../lib/roles.js";
 import { sendDailyDigest, sendReminderNotifications } from "../lib/push.js";
@@ -123,7 +124,7 @@ export async function processPendingReminders(db) {
     await logEvent(db, {
       type: "REMINDER_SENT",
       circleId: reminder.task.circleId,
-      actorId: reminder.task.creatorId,
+      actorId: null,
       payload: {
         taskId: reminder.taskId,
         recipientId: reminder.task.recipientId ?? null,
@@ -197,7 +198,7 @@ export async function processEscalations(db) {
     await logEvent(db, {
       type: "REMINDER_ESCALATED",
       circleId: reminder.task.circleId,
-      actorId: reminder.task.creatorId,
+      actorId: null,
       payload: {
         taskId: reminder.taskId,
         recipientId: reminder.task.recipientId ?? null,
@@ -218,7 +219,7 @@ export async function processDigests(db) {
 
   for (const user of users) {
     const timezone = user.timezone;
-    if (!timezone) continue;
+    if (!timezone || user.deletionRequestedAt) continue;
     if (user.notifDigest === false) continue;
     const now = userLocalParts(new Date(), timezone);
     if (now.hour !== DIGEST_HOUR) continue;
@@ -291,8 +292,8 @@ export async function processDigests(db) {
       await logEvent(db, {
         type: "DIGEST_SENT",
         circleId: memberships[0].circleId,
-        actorId: user.id,
-        payload: { date: now.date, messageId: digestResult.messageId ?? null, simulated: Boolean(digestResult.simulated) },
+        actorId: null,
+        payload: { date: now.date, simulated: Boolean(digestResult.simulated) },
       });
     }
   }
@@ -390,39 +391,47 @@ export function startScheduler(db, logger = console) {
   }
 
   const jobs = [
+    cron.schedule("*/5 * * * *", async () => {
+      try { await recoverRevocations(db); }
+      catch { logger.error?.("Audit recovery failed"); }
+    }),
+    cron.schedule("17 3 * * *", async () => {
+      try { await expireEvidence(db); }
+      catch { logger.error?.("Audit expiration failed"); }
+    }),
     cron.schedule("* * * * *", async () => {
       try {
         await processPendingReminders(db);
       } catch (error) {
-        logger.error?.({ error }, "processPendingReminders failed");
+        logger.error?.( "processPendingReminders failed");
       }
     }),
     cron.schedule("* * * * *", async () => {
       try {
         await processEscalations(db);
       } catch (error) {
-        logger.error?.({ error }, "processEscalations failed");
+        logger.error?.( "processEscalations failed");
       }
     }),
     cron.schedule("* * * * *", async () => {
       try {
         await processDigests(db);
       } catch (error) {
-        logger.error?.({ error }, "processDigests failed");
+        logger.error?.( "processDigests failed");
       }
     }),
     cron.schedule("0 * * * *", async () => {
       try {
         await processTaskArchiving(db);
       } catch (error) {
-        logger.error?.({ error }, "processTaskArchiving failed");
+        logger.error?.( "processTaskArchiving failed");
       }
     }),
     cron.schedule("0 * * * *", async () => {
       try {
         await processRecurringOccurrences(db);
       } catch (error) {
-        logger.error?.({ error }, "processRecurringOccurrences failed");
+        logger.error?.( "processRecurringOccurrences failed");
       }
     }),
   ];

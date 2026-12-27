@@ -430,6 +430,8 @@ struct CircleEvent: Identifiable, Codable {
     var feedDescription: String {
         let who = actorFirstName
         switch type {
+        case .accessGranted:        return "\(who) granted caregiver access"
+        case .accessRevoked:        return "\(who) removed caregiver access"
         case .circleCreated:        return "\(who) created this circle"
         case .taskCreated:          return "\(who) added a task"
         case .taskSeriesCreated:    return "\(who) added a recurring task"
@@ -538,6 +540,8 @@ enum CircleEventType: String, Codable {
     case inviteAccepted      = "INVITE_ACCEPTED"
     case inviteDeclined      = "INVITE_DECLINED"
     case inviteRevoked       = "INVITE_REVOKED"
+    case accessGranted       = "RECIPIENT_ACCESS_GRANTED"
+    case accessRevoked       = "RECIPIENT_ACCESS_REVOKED"
     case recipientAdded      = "RECIPIENT_ADDED"
     case recipientUpdated    = "RECIPIENT_UPDATED"
     case recipientRemoved    = "RECIPIENT_REMOVED"

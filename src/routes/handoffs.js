@@ -163,7 +163,7 @@ export default async function handoffs(app) {
   const path = "/circles/:id/tasks/:taskId/handoff";
   const handle = (operation) => async (req, reply) => {
     const actor = requireAuthenticatedUser(req, reply);
-    if (!actor) return;
+    if (!actor) return reply;
     const { id: circleId, taskId } = req.params;
     reply.header("Cache-Control", "no-store");
     try {

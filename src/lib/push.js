@@ -187,7 +187,7 @@ export function taskPushPayload(user, userId, task, type, extra) {
 
 export async function deliverTaskNotification({ db, userId, task, type, extra }) {
   const user = await db.user.findUnique({ where: { id: userId } });
-  if (!user) {
+  if (!user || user.deletionRequestedAt) {
     return { delivered: false, channel: "NONE", reason: "user_not_found" };
   }
 

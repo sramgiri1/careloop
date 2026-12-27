@@ -591,6 +591,8 @@ struct AccountSheet: View {
                     Section("Profile") {
                         LabeledContent("Name",  value: user.name)
                         LabeledContent("Email", value: user.email)
+                        NavigationLink("Privacy & Account") { AccountPrivacyView(user: user) }
+                            .accessibilityIdentifier("account-privacy")
                     }
                 }
 

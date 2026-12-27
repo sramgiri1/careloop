@@ -1,4 +1,3 @@
-import { Prisma } from "@prisma/client";
 import { normalizeEmail, sanitizeUser } from "../lib/auth.js";
 import { assertSelf, requireAuthenticatedUser } from "../lib/roles.js";
 
@@ -25,19 +24,8 @@ export default async function users(app) {
     return sanitizeUser({ ...user, pendingInvites });
   }
 
-  app.post("/users", async (req, reply) => {
-    const { email, name, phone } = req.body ?? {};
-    const normalizedEmail = normalizeEmail(email);
-    if (!normalizedEmail || !name) return reply.code(400).send({ error: "email and name are required" });
-    try {
-      const user = await db.user.create({ data: { email: normalizedEmail, name, phone: phone ?? null } });
-      return reply.code(201).send(sanitizeUser(user));
-    } catch (err) {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")
-        return reply.code(409).send({ error: "Email already exists" });
-      throw err;
-    }
-  });
+  // Account creation must use the versioned agreement and identity flow.
+  app.post("/users", async (_req, reply) => reply.code(410).send({ error: "Use /auth/signup" }));
 
   app.get("/users/by-email", async (req, reply) => {
     const { email } = req.query ?? {};
@@ -54,21 +42,21 @@ export default async function users(app) {
 
   app.get("/users/me", async (req, reply) => {
     const userId = requireAuthenticatedUser(req, reply);
-    if (!userId) return;
+    if (!userId) return reply;
     const user = await userWithContext({ id: userId });
     if (!user) return reply.code(404).send({ error: "Not found" });
     return user;
   });
 
   app.get("/users/:id", async (req, reply) => {
-    if (!assertSelf(req, req.params.id, reply)) return;
+    if (!assertSelf(req, req.params.id, reply)) return reply;
     const user = await userWithContext({ id: req.params.id });
     if (!user) return reply.code(404).send({ error: "Not found" });
     return user;
   });
 
   app.patch("/users/:id/push-token", async (req, reply) => {
-    if (!assertSelf(req, req.params.id, reply)) return;
+    if (!assertSelf(req, req.params.id, reply)) return reply;
     const { pushToken } = req.body ?? {};
     if (typeof pushToken !== "string" || !pushToken.trim() || pushToken.length > 512)
       return reply.code(400).send({ error: "pushToken required" });
@@ -87,7 +75,7 @@ export default async function users(app) {
 
   // PATCH /users/:id/notification-preferences — self only
   app.patch("/users/:id/notification-preferences", async (req, reply) => {
-    if (!assertSelf(req, req.params.id, reply)) return;
+    if (!assertSelf(req, req.params.id, reply)) return reply;
     const { notifAssignments, notifEscalations, notifDigest } = req.body ?? {};
     const data = {};
     if (req.body?.notificationPreview !== undefined) {
@@ -107,7 +95,7 @@ export default async function users(app) {
 
   // POST /users/:id/session — log APP_SESSION, one per user per UTC day
   app.post("/users/:id/session", async (req, reply) => {
-    if (!assertSelf(req, req.params.id, reply)) return;
+    if (!assertSelf(req, req.params.id, reply)) return reply;
     const { circleId } = req.body ?? {};
     let cid = circleId;
     if (!cid) {
@@ -134,7 +122,7 @@ export default async function users(app) {
   });
 
   app.patch("/users/:id/timezone", async (req, reply) => {
-    if (!assertSelf(req, req.params.id, reply)) return;
+    if (!assertSelf(req, req.params.id, reply)) return reply;
     const { timezone } = req.body ?? {};
     if (!timezone) return reply.code(400).send({ error: "timezone required" });
     try {

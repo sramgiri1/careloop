@@ -107,7 +107,14 @@ struct CareLoopApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if appState.currentUser == nil {
+                if let notice = appState.deletionNotice {
+                    VStack(alignment: .leading, spacing: 20) {
+                        Image(systemName: "clock.badge.checkmark").font(.largeTitle)
+                        Text("Deletion in progress").font(.title.bold())
+                        Text(notice).textSelection(.enabled)
+                        Button("Done") { appState.deletionNotice = nil }.buttonStyle(.borderedProminent)
+                    }.padding(24)
+                } else if appState.currentUser == nil {
                     OnboardingView()
                 } else {
                     ContentView()

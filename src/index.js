@@ -4,6 +4,8 @@ import cors            from "@fastify/cors";
 import formbody        from "@fastify/formbody";
 import { PrismaClient } from "@prisma/client";
 
+import { auditedClient, installAudit } from "./lib/audit.js";
+import privacy from "./routes/privacy.js";
 import authPlugin from "./plugins/auth.js";
 import authRoutes from "./routes/auth.js";
 import health     from "./routes/health.js";
@@ -15,7 +17,13 @@ import users      from "./routes/users.js";
 import { startScheduler } from "./scheduler/index.js";
 import { assertProductionEnvironment } from "./lib/env.js";
 
-const app = Fastify({ logger: true });
+const app = Fastify({
+  disableRequestLogging: true,
+  logger: { serializers: {
+    req: req => ({ method: req.method }),
+    err: () => ({ message: "Request failed" }),
+  } },
+});
 const environmentReport = assertProductionEnvironment();
 if (process.env.NODE_ENV === "production") {
   for (const warning of environmentReport.warnings) {
@@ -23,7 +31,17 @@ if (process.env.NODE_ENV === "production") {
   }
 }
 
-const db  = new PrismaClient();
+const raw = new PrismaClient();
+const db = auditedClient(raw);
+installAudit(app, raw);
+app.setErrorHandler((error, req, reply) => {
+  const code = error.statusCode;
+  if (Number.isInteger(code) && code >= 400 && code < 500) {
+    return reply.code(code).send({ error: "Request could not be completed" });
+  }
+  req.log.error("API operation failed");
+  return reply.code(500).send({ error: "Operation unavailable" });
+});
 
 app.decorate("db", db);
 
@@ -34,6 +52,7 @@ await app.register(authPlugin);
 app.register(health);
 app.register(authRoutes);
 app.register(users);
+app.register(privacy);
 app.register(circles);
 app.register(tasks);
 app.register(appointments);
@@ -51,7 +70,7 @@ async function shutdown(signal) {
   app.log.info({ signal }, "Shutting down CareLoop API");
   try {
     await app.close();
-    await db.$disconnect();
+    await raw.$disconnect();
     process.exit(0);
   } catch (error) {
     app.log.error({ error }, "CareLoop API shutdown failed");

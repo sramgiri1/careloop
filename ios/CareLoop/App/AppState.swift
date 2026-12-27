@@ -14,6 +14,7 @@ final class AppState: ObservableObject {
         static let circle = "careloop.circleId"
     }
 
+    @Published var deletionNotice: String?
     @Published var currentUser: CareUser?
     @Published var activeCircle: CareCircle?
     @Published var pendingTaskId: String?
@@ -172,6 +173,7 @@ final class AppState: ObservableObject {
     static func resetPersistedSession() {
         PlannerActions.clear()
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         APIClient.shared.clearAccessToken()
         UserDefaults.standard.removeObject(forKey: SessionKeys.user)
         UserDefaults.standard.removeObject(forKey: SessionKeys.circle)

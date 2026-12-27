@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @EnvironmentObject var appState: AppState
@@ -32,6 +33,8 @@ struct SettingsView: View {
                     Section("Account") {
                         LabeledContent("Name",  value: user.name)
                         LabeledContent("Email", value: user.email)
+                        NavigationLink("Privacy & Account") { AccountPrivacyView(user: user) }
+                            .accessibilityIdentifier("account-privacy")
                     }
                 }
 
@@ -300,5 +303,157 @@ struct SettingsView: View {
             self.error = error.localizedDescription
             dangerLoading = false
         }
+    }
+}
+
+private struct ProfileFile: FileDocument {
+    static var readableContentTypes: [UTType] { [.json] }
+    let data: Data
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws {
+        guard let bytes = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
+        data = bytes
+    }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
+
+struct AccountPrivacyView: View {
+    let user: CareUser
+    @EnvironmentObject private var appState: AppState
+    @State private var history: [Receipt] = []
+    @State private var loaded = false
+    @State private var reviewing = false
+    @State private var confirming = false
+    @State private var exporting = false
+    @State private var file: ProfileFile?
+    @State private var busy = false
+    @State private var message: String?
+
+    private struct Receipt: Decodable {
+        let version: String
+        let acceptedAt: Date
+    }
+    private struct Acceptance: Decodable { let acceptedAt: Date }
+    private struct Submission: Decodable { let receipt: String }
+    private struct Export: Codable {
+        struct Membership: Codable { let role, joinedAt: String }
+        struct Agreement: Codable { let version, digest, method, acceptedAt: String }
+        struct Account: Codable {
+            let name, email, createdAt, notificationPreview: String
+            let phone, timezone: String?
+            let notifAssignments, notifEscalations, notifDigest: Bool
+            let receipts: [Agreement]
+        }
+        let exportedAt: String
+        let account: Account
+        let memberships: [Membership]
+    }
+
+    var body: some View {
+        List {
+            Section("Agreements") {
+                Button("Review Terms & Conditions") { reviewing = true }
+                ForEach(history, id: \.version) { receipt in
+                    VStack(alignment: .leading) {
+                        Text(receipt.version)
+                        Text("Accepted \(receipt.acceptedAt.formatted())").font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                if loaded && history.isEmpty {
+                    Text("No versioned receipt on file. You can review and accept the current terms.")
+                        .font(.footnote)
+                }
+            }
+            Section {
+                Button("Export account data") { Task { await exportProfile() } }
+                    .accessibilityIdentifier("account-export")
+                Link("Manage App Store subscriptions", destination: URL(string: "https://apps.apple.com/account/subscriptions")!)
+            } footer: {
+                Text("The JSON file includes your profile, preferences, agreement receipts and membership roles. It excludes shared care records and private questions. Keep the file somewhere safe.")
+            }
+            Section {
+                Button("Delete account", role: .destructive) { confirming = true }
+                    .accessibilityIdentifier("delete-account")
+            } footer: {
+                Text("Sign in within five minutes of exporting or requesting deletion. Deletion signs you out everywhere. Shared care may require review. App Store subscriptions must be canceled separately.")
+            }
+            if busy { ProgressView() }
+            if let message { Text(message).foregroundStyle(.red) }
+        }
+        .disabled(busy)
+        .navigationTitle("Privacy & Account")
+        .task { await refresh() }
+        .sheet(isPresented: $reviewing) {
+            LegalTermsView(showsAcceptanceAction: loaded && !history.contains { $0.version == CareLoopLegalDocument.termsVersion }) {
+                Task { await accept() }
+            }
+        }
+        .alert("Delete your CareLoop account?", isPresented: $confirming) {
+            Button("Cancel", role: .cancel) {}
+            Button("Request deletion", role: .destructive) { Task { await requestDeletion() } }
+        } message: {
+            Text("This requests permanent deletion for \(user.email). Your access stops immediately. Save your data first. Other people’s independent records remain. Exported copies and older device files may need separate removal.")
+        }
+        .fileExporter(isPresented: $exporting, document: file, contentType: .json,
+                      defaultFilename: "CareLoop-Account") { result in
+            file = nil
+            if case .failure = result { message = "The file could not be saved." }
+        }
+    }
+
+    @MainActor private func refresh() async {
+        do {
+            history = try await APIClient.shared.get("/privacy/agreements")
+            loaded = true
+        } catch { message = error.localizedDescription }
+    }
+
+    @MainActor private func accept() async {
+        guard !busy, appState.currentUser?.id == user.id else { return }
+        busy = true
+        message = nil
+        defer { busy = false }
+        do {
+            let _: Acceptance = try await APIClient.shared.postAny("/privacy/agreements", body: [
+                "acceptedTerms": true, "termsVersion": CareLoopLegalDocument.termsVersion
+            ])
+            await refresh()
+        } catch { message = error.localizedDescription }
+    }
+
+    @MainActor private func exportProfile() async {
+        guard !busy, appState.currentUser?.id == user.id else { return }
+        busy = true
+        message = nil
+        defer { busy = false }
+        do {
+            let profile: Export = try await APIClient.shared.postAny("/privacy/export", body: [:])
+            guard appState.currentUser?.id == user.id else { return }
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            file = ProfileFile(data: try encoder.encode(profile))
+            exporting = true
+        } catch { message = error.localizedDescription }
+    }
+
+    @MainActor private func requestDeletion() async {
+        guard !busy, appState.currentUser?.id == user.id else { return }
+        busy = true
+        message = nil
+        defer { busy = false }
+        do {
+            let result: Submission = try await APIClient.shared.postAny("/privacy/delete-account", body: [
+                "confirmation": "DELETE", "accountId": user.id
+            ])
+            UserDefaults.standard.removeObject(forKey: "widgets.details." + user.id)
+            var notice = "Your account is disabled. Save this receipt for follow-up.\n\n\(result.receipt)\n\nShared records, service providers and backups may still need review. Check older devices and any files you exported."
+            do { try CallJournal().eraseAccount(user.id) }
+            catch { notice += "\nSome local questions could not be removed." }
+            guard appState.currentUser?.id == user.id else { return }
+            appState.deletionNotice = notice
+            appState.signOut()
+        } catch { message = error.localizedDescription }
     }
 }

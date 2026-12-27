@@ -20,6 +20,8 @@ model User {
   notifEscalations     Boolean   @default(true)
   notifDigest          Boolean   @default(true)
   notificationPreview String    @default("private")
+  deletionRequestedAt DateTime?
+  receipts AgreementReceipt[]
   termsAcceptedAt      DateTime?
   termsAcceptedVersion String?
   createdAt            DateTime  @default(now())
@@ -400,6 +402,8 @@ enum EventType {
   INVITE_ACCEPTED
   INVITE_DECLINED
   INVITE_REVOKED
+  RECIPIENT_ACCESS_GRANTED
+  RECIPIENT_ACCESS_REVOKED
   RECIPIENT_ADDED
   RECIPIENT_UPDATED
   RECIPIENT_REMOVED
@@ -486,4 +490,64 @@ model TaskHandoff {
   @@index([helperId, expiresAt])
   @@index([acceptedFor])
   @@index([uncovered])
+}
+
+// Restricted evidence has no foreign key to family activity. All references are keyed aliases.
+model AuditEntry {
+  id          String   @id @default(uuid())
+  recordedAt  DateTime @default(now())
+  requestId   String
+  revision    Int      @default(1)
+  source      String
+  actorRef    String?
+  actorRole   String?
+  circleRef   String?
+  objectRef   String?
+  action      String
+  outcome     String
+  category    String
+  facts       Json
+  expiresAt   DateTime
+
+  @@index([expiresAt])
+  @@index([actorRef, recordedAt])
+  @@index([requestId])
+}
+
+model AgreementReceipt {
+  id         String @id @default(uuid())
+  user       User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId     String
+  version    String
+  digest     String
+  locale     String
+  method     String
+  acceptedAt DateTime @default(now())
+
+  @@unique([userId, version])
+}
+
+// No care content. The random case number remains after unlinking the account.
+model DeletionCase {
+  id          String   @id @default(uuid())
+  accountId   String?  @unique
+  requestedAt DateTime @default(now())
+  status      String
+  remaining   String[]
+  completedAt DateTime?
+  expiresAt   DateTime?
+  @@index([status, requestedAt])
+  @@index([expiresAt])
+}
+
+// Minimal transactional fallback for emergency revocation during audit sink failure.
+model AuditRecovery {
+  id         String @id @default(uuid())
+  recordedAt DateTime @default(now())
+  requestId  String
+  actorRef   String
+  circleRef  String
+  grantRef   String
+  memberRef  String
+  subjectRef String
 }

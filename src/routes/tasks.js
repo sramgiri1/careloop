@@ -319,7 +319,7 @@ export default async function tasks(app) {
     }
     const { title, notes, dueAt, priority, creatorId, assigneeId, recurrence, recipientId } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
+    if (!authenticatedUserId) return reply;
     if (!title)
       return reply.code(400).send({ error: "title is required" });
     if (creatorId && creatorId !== authenticatedUserId) {
@@ -331,7 +331,7 @@ export default async function tasks(app) {
       return reply.code(400).send({ error: "notes exceeds 1000 characters" });
 
     const member = await assertRequestMember(db, req.params.circleId, req, reply);
-    if (!member) return;
+    if (!member) return reply;
 
     const dueDate = parseOptionalDate(dueAt, "dueAt");
     let normalizedRecurrence;
@@ -424,7 +424,7 @@ export default async function tasks(app) {
         }
 
         await tx.event.create({
-          data: { type: "TASK_CREATED", circleId: req.params.circleId, actorId: authenticatedUserId, payload: { taskId: createdTask.id, title } },
+          data: { type: "TASK_CREATED", circleId: req.params.circleId, actorId: authenticatedUserId, payload: { taskId: createdTask.id } },
         });
 
         return decorateTaskForMember(createdTask, member, assignmentContext);
@@ -451,7 +451,7 @@ export default async function tasks(app) {
     reply.header("Cache-Control","private, no-store");
     const {circleId, receiverId} = req.params;
     const member = await assertRequestMember(db, circleId, req, reply);
-    if (!member) return;
+    if (!member) return reply;
     const asOf = new Date();
     const ctx = await accessContextForMember(circleId, member);
     const receiver = ctx.recipients.find(r => r.id === receiverId);
@@ -467,7 +467,7 @@ export default async function tasks(app) {
   // GET /circles/:circleId/tasks
   app.get("/circles/:circleId/tasks", async (req, reply) => {
     const member = await assertRequestMember(db, req.params.circleId, req, reply);
-    if (!member) return;
+    if (!member) return reply;
     const pagination = parseCursorPagination(req.query);
     const accessContext = await accessContextForMember(req.params.circleId, member);
     const where = visibleTaskWhere(req.params.circleId, member, accessContext);
@@ -491,7 +491,7 @@ export default async function tasks(app) {
   app.patch("/circles/:circleId/tasks/:taskId", async (req, reply) => {
     const { userId, status, title, notes, dueAt, priority, assigneeId, recipientId } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
+    if (!authenticatedUserId) return reply;
     if (userId && userId !== authenticatedUserId) {
       return reply.code(403).send({ error: "userId must match the authenticated user" });
     }
@@ -499,7 +499,7 @@ export default async function tasks(app) {
     const seriesScope = nextSeriesScope(req.body?.seriesScope);
 
     const member = await assertRequestMember(db, req.params.circleId, req, reply);
-    if (!member) return;
+    if (!member) return reply;
 
     const { task, accessContext } = await findVisibleTask(req.params.circleId, req.params.taskId, member);
     if (!task) return reply.code(404).send({ error: "Task not found" });
@@ -775,13 +775,13 @@ export default async function tasks(app) {
   app.delete("/circles/:circleId/tasks/:taskId", async (req, reply) => {
     const { userId } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
+    if (!authenticatedUserId) return reply;
     if (userId && userId !== authenticatedUserId) {
       return reply.code(403).send({ error: "userId must match the authenticated user" });
     }
 
     const member = await assertRequestMember(db, req.params.circleId, req, reply);
-    if (!member) return;
+    if (!member) return reply;
 
     const { task } = await findVisibleTask(req.params.circleId, req.params.taskId, member, undefined);
     if (!task) return reply.code(404).send({ error: "Task not found" });
@@ -802,14 +802,14 @@ export default async function tasks(app) {
   // POST /circles/:circleId/tasks/:taskId/reminder/snooze — assigned user, creator, or admin
   app.post("/circles/:circleId/tasks/:taskId/reminder/snooze", async (req, reply) => {
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
+    if (!authenticatedUserId) return reply;
     const minutes = Number(req.body?.minutes ?? 15);
     if (!SNOOZE_OPTIONS_MINUTES.has(minutes)) {
       return reply.code(400).send({ error: "minutes must be one of 15, 60, or 1440" });
     }
 
     const member = await assertRequestMember(db, req.params.circleId, req, reply);
-    if (!member) return;
+    if (!member) return reply;
 
     const { task } = await findVisibleTask(req.params.circleId, req.params.taskId, member);
     if (!task) return reply.code(404).send({ error: "Task not found" });
@@ -857,9 +857,9 @@ export default async function tasks(app) {
   // GET /circles/:circleId/tasks/:taskId/comments
   app.get("/circles/:circleId/tasks/:taskId/comments", async (req, reply) => {
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
+    if (!authenticatedUserId) return reply;
     const member = await assertRequestMember(db, req.params.circleId, req, reply);
-    if (!member) return;
+    if (!member) return reply;
     const { task } = await findVisibleTask(req.params.circleId, req.params.taskId, member);
     if (!task) return reply.code(404).send({ error: "Task not found" });
     const pagination = parseCursorPagination(req.query);
@@ -875,9 +875,9 @@ export default async function tasks(app) {
   // POST /circles/:circleId/tasks/:taskId/comments
   app.post("/circles/:circleId/tasks/:taskId/comments", async (req, reply) => {
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
+    if (!authenticatedUserId) return reply;
     const member = await assertRequestMember(db, req.params.circleId, req, reply);
-    if (!member) return;
+    if (!member) return reply;
     const { body } = req.body ?? {};
     if (!body?.trim()) return reply.code(400).send({ error: "body is required" });
     const { task } = await findVisibleTask(req.params.circleId, req.params.taskId, member);
@@ -892,9 +892,9 @@ export default async function tasks(app) {
   // DELETE /circles/:circleId/tasks/:taskId/comments/:commentId
   app.delete("/circles/:circleId/tasks/:taskId/comments/:commentId", async (req, reply) => {
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
+    if (!authenticatedUserId) return reply;
     const member = await assertRequestMember(db, req.params.circleId, req, reply);
-    if (!member) return;
+    if (!member) return reply;
     const { task } = await findVisibleTask(req.params.circleId, req.params.taskId, member);
     if (!task) return reply.code(404).send({ error: "Task not found" });
     const comment = await db.taskComment.findFirst({

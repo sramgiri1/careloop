@@ -174,7 +174,7 @@ export default async function appointments(app) {
     app.route({ method, url: base + suffix, async handler(req, reply) {
       reply.header("Cache-Control", "private, no-store");
       const userId = requireAuthenticatedUser(req, reply);
-      if (!userId) return;
+      if (!userId) return reply;
       const circleId = req.params.id;
       try {
         const result = await app.db.$transaction(async tx => {

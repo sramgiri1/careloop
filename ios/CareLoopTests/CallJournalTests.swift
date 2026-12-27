@@ -3,6 +3,23 @@ import XCTest
 
 final class CallJournalTests: XCTestCase {
     @MainActor
+    func testErasureOnlyClearsSelectedAccount() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let journal = CallJournal(directory: dir)
+        for id in ["one", "two"] {
+            try journal.load(userID: id, circleID: "shared", receiverID: "same")
+            try journal.add(id)
+        }
+        try journal.eraseAccount("one")
+        XCTAssertFalse(journal.isLoaded)
+        try journal.load(userID: "one", circleID: "shared", receiverID: "same")
+        XCTAssertTrue(journal.questions.isEmpty)
+        try journal.load(userID: "two", circleID: "shared", receiverID: "same")
+        XCTAssertEqual(journal.questions.map(\.text), ["two"])
+    }
+
+    @MainActor
     func testQuestionAndCallBoundaries() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: dir) }

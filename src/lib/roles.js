@@ -49,6 +49,6 @@ export async function logEvent(db, { type, circleId, actorId = null, payload = {
   try {
     await db.event.create({ data: { type, circleId, actorId, payload } });
   } catch (err) {
-    console.error("logEvent failed:", err.message);
+    console.error("Family activity write failed");
   }
 }
