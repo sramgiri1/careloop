@@ -30,9 +30,10 @@ final class APIClient {
         guard let url = Bundle.main.object(forInfoDictionaryKey: "API_BASE_URL") as? String,
               url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
         else { fatalError("API_BASE_URL must be set in Info.plist") }
-        self.baseURL = url
+        let trimmed = url
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        self.baseURL = APIBaseURLPolicy.normalized(trimmed)
     }
 
     var hasAccessToken: Bool {
@@ -155,5 +156,19 @@ enum APIError: LocalizedError {
         case .invalidURL:      return "Invalid URL"
         case .httpError(let c, let message): return message ?? "Server error \(c)"
         }
+    }
+}
+
+
+enum APIBaseURLPolicy {
+    static func normalized(_ raw: String) -> String {
+        guard let parsed = URL(string: raw), let host = parsed.host?.lowercased() else {
+            fatalError("API_BASE_URL must be an absolute URL")
+        }
+        let local = host == "localhost" || host == "127.0.0.1" || host == "::1"
+        if parsed.scheme == "https" || (parsed.scheme == "http" && local) {
+            return raw
+        }
+        fatalError("API_BASE_URL must use https except for local networking")
     }
 }
