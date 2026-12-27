@@ -79,7 +79,7 @@ private struct CircleHomeContent: View {
                 TabView(selection: $section) {
                     homeStack(.today)
                         .tabItem { Label("Today", systemImage: "sun.max") }.tag(SectionTab.today)
-                    CirclesView(returnHome: { section = .today })
+                    CirclesView(isPlanTab: true)
                         .tabItem { Label("Plan", systemImage: "calendar") }.tag(SectionTab.plan)
                     homeStack(.people)
                         .tabItem { Label("People", systemImage: "person.2") }.tag(SectionTab.people)
@@ -88,30 +88,30 @@ private struct CircleHomeContent: View {
                 }
             }
         }
-            .sheet(item: $paywallRecipient) { recipient in
-                PaywallView(circleId: activeCircle?.id ?? "", recipient: recipient)
-                    .environmentObject(appState)
-            }
-            .task(id: section) {
-                syncPendingTaskNavigation()
-                if section != .plan { await loadTasks() }
-            }
-            .onChange(of: appState.pendingTaskId) { _ in
-                syncPendingTaskNavigation()
-            }
-            .onChange(of: phase) { value in
-                if value == .active && !isCompletingNextTask { Task { await loadTasks() } }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: PlannerActions.changed)) { note in
-                if note.object as? String == activeCircle?.id { Task { await loadTasks() } }
-            }
-            .onChange(of: tasks) { rows in
-                guard let user = appState.currentUser, let circle = activeCircle, error == nil else { return }
-                Task { await PlannerActions.refresh(user.id, circle.id, role, tasks: rows) }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
-                if !isCompletingNextTask { Task { await loadTasks() } }
-            }
+        .sheet(item: $paywallRecipient) { recipient in
+            PaywallView(circleId: activeCircle?.id ?? "", recipient: recipient)
+                .environmentObject(appState)
+        }
+        .task(id: section == .plan) {
+            syncPendingTaskNavigation()
+            if section != .plan { await loadTasks() }
+        }
+        .onChange(of: appState.pendingTaskId) { _ in
+            syncPendingTaskNavigation()
+        }
+        .onChange(of: phase) { value in
+            if value == .active && !isCompletingNextTask { Task { await loadTasks() } }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: PlannerActions.changed)) { note in
+            if note.object as? String == activeCircle?.id { Task { await loadTasks() } }
+        }
+        .onChange(of: tasks) { rows in
+            guard let user = appState.currentUser, let circle = activeCircle, error == nil else { return }
+            Task { await PlannerActions.refresh(user.id, circle.id, role, tasks: rows) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            if !isCompletingNextTask { Task { await loadTasks() } }
+        }
     }
 
     private func homeStack(_ tab: SectionTab) -> some View {
@@ -187,7 +187,7 @@ private struct CircleHomeContent: View {
     private func dashboardHome() -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                dashboardHeader
+                if !typeSize.isAccessibilitySize { dashboardHeader }
                 previewSection
                 if !loading && error == nil {
                     NavigationLink {
@@ -205,6 +205,7 @@ private struct CircleHomeContent: View {
                     }
                     .accessibilityIdentifier("today-help-requests")
                 }
+                if typeSize.isAccessibilitySize { dashboardHeader }
             }
             .padding(16)
         }
@@ -449,15 +450,20 @@ private struct CircleHomeContent: View {
 
     private var previewSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            rowLayout {
+            HStack {
                 sectionHeader("Next Up")
-                if typeSize < .xxLarge { Spacer(minLength: 0) }
+                Spacer(minLength: 0)
                 Button { section = .plan } label: {
-                    Text(loading || error != nil ? "Open task board" : "View all \(openTaskCount) open tasks")
-                        .font(.subheadline.bold())
-                        .frame(minHeight: 44)
-                        .foregroundStyle(teal)
+                    if typeSize.isAccessibilitySize {
+                        Image(systemName: "list.bullet")
+                            .frame(minWidth: 44, minHeight: 44)
+                    } else {
+                        Text(loading || error != nil ? "Open Plan" : "View all (\(openTaskCount))")
+                            .font(.subheadline.bold())
+                            .frame(minHeight: 44)
+                    }
                 }
+                .accessibilityLabel(loading || error != nil ? "Open Plan" : "View all \(openTaskCount) open tasks")
                 .accessibilityIdentifier("open-task-board-button")
             }
 
@@ -656,16 +662,16 @@ private struct CircleHomeContent: View {
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 5) {
-                if priority {
+                if priority && !typeSize.isAccessibilitySize {
                     Text(task.dueAt.map { dueLabel(for: $0) } ?? "Anytime")
                         .font(.subheadline.bold()).foregroundStyle(tint)
                 }
                 Text(task.title).font(priority ? .title2.bold() : .headline).foregroundStyle(dark)
-                if !priority {
+                if !priority || typeSize.isAccessibilitySize {
                     Text(task.dueAt.map { dueLabel(for: $0) } ?? "Anytime")
                         .font(.subheadline.weight(.semibold)).foregroundStyle(tint)
                 }
-                Text([receiver.map { "For \($0)" }, task.assigneeId == nil ? "Unassigned" : "Assigned to: \(owner)"]
+                Text([receiver.map { "For \($0)" }, task.assigneeId == nil ? "Unassigned" : "Owner: \(owner)"]
                     .compactMap { $0 }.joined(separator: " · "))
                     .font(.footnote)
                     .foregroundStyle(mid)
@@ -794,10 +800,11 @@ private struct CircleHomeContent: View {
     }
 
     private func dueLabel(for date: Date) -> String {
-        if date < Date() { return "Overdue · \(date.formatted(date: .abbreviated, time: .shortened))" }
         if Calendar.current.isDateInToday(date) {
-            return "Today · \(date.formatted(date: .omitted, time: .shortened))"
+            let prefix = date < Date() ? "Overdue today" : "Today"
+            return "\(prefix) · \(date.formatted(date: .omitted, time: .shortened))"
         }
+        if date < Date() { return "Overdue · \(date.formatted(date: .abbreviated, time: .shortened))" }
         if Calendar.current.isDateInTomorrow(date) { return "Tomorrow · \(date.formatted(date: .omitted, time: .shortened))" }
         return date.formatted(date: .abbreviated, time: .shortened)
     }

@@ -384,7 +384,7 @@ struct TaskDetailView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
 
-            HStack(spacing: 8) {
+            TaskChoiceRow {
                 snoozeButton(label: "15 min", minutes: 15)
                 snoozeButton(label: "1 hour", minutes: 60)
                 snoozeButton(label: "Tomorrow", minutes: 1440)
@@ -419,7 +419,7 @@ struct TaskDetailView: View {
     private var statusCard: some View {
         TaskFormCard {
             sectionLabel(hasStatusChange ? "Save to update status" : "Status")
-            HStack(spacing: 4) {
+            TaskChoiceRow {
                 statusChip(.done, icon: "checkmark.circle.fill")
                 statusChip(.inProgress, icon: "circle.dotted")
                 statusChip(.pending, icon: "circle")

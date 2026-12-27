@@ -588,7 +588,7 @@ final class CareLoopUITests: XCTestCase {
         typeText(into: app.textFields["new-task-title-field"], text: oneTimeTaskTitle)
         app.buttons["new-task-submit-button"].tap()
         XCTAssertTrue(app.staticTexts[oneTimeTaskTitle].waitForExistence(timeout: 8))
-        app.buttons["task-board-back-to-dashboard-button"].tap()
+        openTab("Today", in: app)
         reopenCircle(in: app, named: circleName)
 
         tapQuickAction("quick-action-upgrade-premium", in: app)
@@ -627,7 +627,7 @@ final class CareLoopUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Recurring schedules require premium"].exists)
         XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 5))
         app.buttons["Cancel"].tap()
-        app.buttons["task-board-back-to-dashboard-button"].tap()
+        openTab("Today", in: app)
         reopenCircle(in: app, named: circleName)
 
         tapQuickAction("quick-action-insights", in: app)

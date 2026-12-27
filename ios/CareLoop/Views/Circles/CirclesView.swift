@@ -37,7 +37,8 @@ struct CirclesView: View {
 
     @Environment(\.scenePhase) private var scenePhase
     private enum Mode: Hashable { case list, week, visits }
-    private let returnHome: (() -> Void)?
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private let isPlanTab: Bool
     @State private var mode: Mode = .list
     @State private var weekOffset = 0
     @State private var focusedDay: Date?
@@ -49,8 +50,8 @@ struct CirclesView: View {
 
     @State private var launchNewTask = false
 
-    init(initialRecipientID: String? = nil, launch: PlannerLink? = nil, returnHome: (() -> Void)? = nil) {
-        self.returnHome = returnHome
+    init(initialRecipientID: String? = nil, launch: PlannerLink? = nil, isPlanTab: Bool = false) {
+        self.isPlanTab = isPlanTab
         _mode = State(initialValue: (launch == .week || launch == .today) ? .week : .list)
         _focusedDay = State(initialValue: launch == .today ? Calendar.current.startOfDay(for: Date()) : nil)
         _launchNewTask = State(initialValue: launch == .newTask)
@@ -211,14 +212,12 @@ struct CirclesView: View {
     @ToolbarContentBuilder
     private var boardToolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarLeading) {
-            Button {
-                if let returnHome { returnHome() }
-                else { appState.clearActiveCircleSelection() }
-            } label: {
-                Label(returnHome == nil ? "Choose a circle" : "Home",
-                      systemImage: returnHome == nil ? "square.grid.2x2" : "house")
+            if !isPlanTab {
+                Button { appState.clearActiveCircleSelection() } label: {
+                    Label("Choose a circle", systemImage: "square.grid.2x2")
+                }
+                .accessibilityIdentifier("task-board-back-to-dashboard-button")
             }
-            .accessibilityIdentifier("task-board-back-to-dashboard-button")
             Menu {
                 Button { showMembers = true } label: {
                     Label("People and access", systemImage: "person.2")
@@ -364,7 +363,7 @@ struct CirclesView: View {
 
     private func weekTitle(from first: Date, through last: Date) -> String {
         let formatter = DateIntervalFormatter()
-        formatter.dateStyle = .medium
+        formatter.dateStyle = typeSize.isAccessibilitySize ? .short : .medium
         formatter.timeStyle = .none
         return formatter.string(from: first, to: last)
     }

@@ -527,11 +527,21 @@ struct TaskFormCard<Content: View>: View {
 
 enum TaskScheduleMode { case once, repeating }
 
+struct TaskChoiceRow<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var size
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        let layout = size >= .xxLarge ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 4))
+        layout { content }
+    }
+}
+
 struct TaskModeControl: View {
     @Binding var mode: TaskScheduleMode
 
     var body: some View {
-        HStack(spacing: 4) {
+        TaskChoiceRow {
             choice(.once, "One-time", "calendar.badge.checkmark")
             choice(.repeating, "Repeating", "arrow.clockwise")
         }
@@ -564,7 +574,7 @@ struct TaskDueFields: View {
     var body: some View {
         TaskFormCard {
             VStack(spacing: 6) {
-                HStack(spacing: 4) {
+                TaskChoiceRow {
                     choice("No date", selected: !hasDue) { hasDue = false }
                     choice("Today", selected: hasDue && Calendar.current.isDateInToday(day)) {
                         day = Calendar.current.startOfDay(for: Date())
