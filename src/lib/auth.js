@@ -188,7 +188,7 @@ export function createOAuthState({ provider, callbackScheme }) {
 }
 
 export function verifyOAuthState(state) {
-  if (!state || !state.includes(".")) {
+  if (typeof state !== "string" || state.split(".").length !== 2) {
     throw new Error("Missing OAuth state");
   }
   const [encoded, signature] = state.split(".");
@@ -199,7 +199,9 @@ export function verifyOAuthState(state) {
     throw new Error("Invalid OAuth state");
   }
   const payload = JSON.parse(base64UrlDecode(encoded));
-  if (!payload.issuedAt || Date.now() - payload.issuedAt > OAUTH_STATE_TTL_MS) {
+  if (payload.callbackScheme !== "careloop") throw new Error("Invalid OAuth callback scheme");
+  const age = Date.now() - payload.issuedAt;
+  if (!Number.isSafeInteger(payload.issuedAt) || age < 0 || age >= OAUTH_STATE_TTL_MS) {
     throw new Error("OAuth state expired");
   }
   return payload;
@@ -355,7 +357,6 @@ async function appleExchangeCode({ code, redirectUri, user }) {
     : null;
   return {
     ...profile,
-    email: profile.email || normalizeEmail(parsedUser?.email),
     name,
     idToken: payload.id_token ?? null,
     accessToken: payload.access_token ?? null,
@@ -395,6 +396,12 @@ async function googleProfileFromIdToken(idToken) {
   const res = await fetch(url);
   if (!res.ok) throw new Error("Google token validation failed");
   const payload = await res.json();
+  const audience = process.env.GOOGLE_CLIENT_ID?.trim();
+  if (!audience || payload.aud !== audience || !payload.sub ||
+      !["accounts.google.com", "https://accounts.google.com"].includes(payload.iss) ||
+      !(Number(payload.exp) > Date.now() / 1000)) {
+    throw new Error("Google token validation failed");
+  }
   if (payload.email_verified !== "true") throw new Error("Google account email is not verified");
   return {
     providerUserId: payload.sub,
@@ -404,12 +411,19 @@ async function googleProfileFromIdToken(idToken) {
 }
 
 async function googleProfileFromAccessToken(accessToken) {
+  const audience = process.env.GOOGLE_CLIENT_ID?.trim();
+  if (!audience) throw new Error("Google sign-in is not configured");
+  const info = new URL("https://oauth2.googleapis.com/tokeninfo");
+  info.searchParams.set("access_token", accessToken);
+  const validation = await fetch(info);
+  const token = validation.ok ? await validation.json() : null;
+  if (token?.aud !== audience || !token.sub) throw new Error("Google access token validation failed");
   const res = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
     headers: { authorization: `Bearer ${accessToken}` },
   });
   if (!res.ok) throw new Error("Google access token validation failed");
   const payload = await res.json();
-  if (payload.email_verified !== true) throw new Error("Google account email is not verified");
+  if (payload.sub !== token.sub || payload.email_verified !== true) throw new Error("Google account email is not verified");
   return {
     providerUserId: payload.sub,
     email: normalizeEmail(payload.email),
@@ -418,12 +432,23 @@ async function googleProfileFromAccessToken(accessToken) {
 }
 
 async function facebookProfileFromAccessToken(accessToken) {
+  const { clientId, clientSecret } = oauthProviderConfig("FACEBOOK");
+  if (!clientId || !clientSecret) throw new Error("Facebook sign-in is not configured");
+  const info = new URL("https://graph.facebook.com/debug_token");
+  info.searchParams.set("input_token", accessToken);
+  const validation = await fetch(info, {
+    headers: { authorization: `Bearer ${clientId}|${clientSecret}` },
+  });
+  const token = validation.ok ? (await validation.json()).data : null;
+  if (token?.is_valid !== true || token.app_id !== clientId || !token.user_id || token.type !== "USER") {
+    throw new Error("Facebook access token validation failed");
+  }
   const url = new URL("https://graph.facebook.com/me");
   url.searchParams.set("fields", "id,name,email");
-  url.searchParams.set("access_token", accessToken);
-  const res = await fetch(url);
+  const res = await fetch(url, { headers: { authorization: `Bearer ${accessToken}` } });
   if (!res.ok) throw new Error("Facebook access token validation failed");
   const payload = await res.json();
+  if (payload.id !== token.user_id) throw new Error("Facebook access token validation failed");
   return {
     providerUserId: payload.id,
     email: normalizeEmail(payload.email),
@@ -439,7 +464,11 @@ async function appleProfileFromIdToken(idToken) {
   const { payload } = await jwtVerify(idToken, APPLE_JWKS, {
     issuer: "https://appleid.apple.com",
     audience,
+    requiredClaims: ["exp", "sub"],
   });
+  if (payload.email && ![true, "true"].includes(payload.email_verified)) {
+    throw new Error("Apple account email is not verified");
+  }
   return {
     providerUserId: payload.sub,
     email: normalizeEmail(typeof payload.email === "string" ? payload.email : ""),
@@ -474,7 +503,6 @@ export async function resolveSocialProfile(provider, payload) {
         const profile = await appleProfileFromIdToken(payload.idToken);
         return {
           ...profile,
-          email: profile.email || normalizeEmail(payload.email),
           name: payload.name?.trim() || null,
         };
       }

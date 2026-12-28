@@ -39,7 +39,7 @@ import authRoutes    from "../src/routes/auth.js";
 import usersRoute    from "../src/routes/users.js";
 import circlesRoute  from "../src/routes/circles.js";
 import tasksRoute    from "../src/routes/tasks.js";
-import { createOAuthState, hashPassword, issueAccessToken, verifyOAuthState } from "../src/lib/auth.js";
+import { createOAuthState, hashPassword, issueAccessToken, verifyOAuthState, verifyPassword, resolveSocialProfile } from "../src/lib/auth.js";
 import { ACTIVE_TERMS_VERSION } from "../src/lib/legal.js";
 import { processEscalations, processPendingReminders } from "../src/scheduler/index.js";
 
@@ -249,6 +249,8 @@ function buildDb(seed = {}) {
       updateMany: async ({ where, data: d }) => {
         let count = 0;
         for (const record of s.passwordResetCodes) {
+          if (where.id && record.id !== where.id) continue;
+          if (where.expiresAt?.gt && !(record.expiresAt > where.expiresAt.gt)) continue;
           if (where.userId && record.userId !== where.userId) continue;
           if (where.consumedAt === null && record.consumedAt !== null) continue;
           Object.assign(record, d);
@@ -970,6 +972,7 @@ function buildDb(seed = {}) {
   }
 
   const txProxy = (s) => ({
+    $queryRaw: async () => [{ locked: 1 }],
     agreementReceipt: { create: async ({ data }) => { s.receipts.push(data); return data; } },
     user:         userRepo(s),
     careCircle:   circleRepo(s),
@@ -1289,6 +1292,64 @@ describe("auth routes", () => {
     assert.match(res.headers.location, /client_id=google-client/);
     assert.match(res.headers.location, /redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fauth%2Foauth%2Fgoogle%2Fcallback/);
     await app.close();
+  });
+
+  test("OAuth callbacks are limited to the registered app scheme", async (t) => {
+    const app = await buildApp(buildDb());
+    t.after(() => app.close());
+    const response = await app.inject({ method: "GET", url: "/auth/oauth/google/start?callback_scheme=https" });
+    assert.equal(response.statusCode, 400);
+    assert.equal(response.headers.location, undefined);
+  });
+
+  test("OAuth state is unique, authenticated, strictly formatted and expires at ten minutes", (t) => {
+    const now = Date.now();
+    const clock = t.mock.method(Date, "now", () => now);
+    const make = () => createOAuthState({ provider: "GOOGLE", callbackScheme: "careloop" });
+    const state = make();
+    assert.notEqual(state, make());
+    assert.throws(() => verifyOAuthState(state + ".extra"));
+    assert.throws(() => verifyOAuthState("x" + state));
+    clock.mock.mockImplementation(() => now + 600_000);
+    assert.throws(() => verifyOAuthState(state), /expired/);
+  });
+
+  test("passwords use independently salted scrypt records", () => {
+    const first = hashPassword(fixturePassword);
+    assert.match(first, /^scrypt\$[0-9a-f]{32}\$[0-9a-f]{128}$/);
+    assert.notEqual(first.split("$")[1], hashPassword(fixturePassword).split("$")[1]);
+    assert.equal(verifyPassword(fixturePassword, first), true);
+    assert.equal(verifyPassword(resetPassword, first), false);
+  });
+
+  test("social profiles require a token issued for this app", async (t) => {
+    const claims = { iss: "https://accounts.google.com", sub: "synthetic", aud: "other",
+      email_verified: "true", exp: Math.floor(Date.now() / 1000) + 60,
+      data: { is_valid: true, user_id: "synthetic", type: "USER", app_id: "other" } };
+    t.mock.method(globalThis, "fetch", async () => Response.json(claims));
+    await assert.rejects(resolveSocialProfile("GOOGLE", { idToken: randomUUID() }), /validation failed/);
+    await assert.rejects(resolveSocialProfile("GOOGLE", { accessToken: randomUUID() }), /validation failed/);
+    await assert.rejects(resolveSocialProfile("FACEBOOK", { accessToken: randomUUID() }), /validation failed/);
+    claims.aud = process.env.GOOGLE_CLIENT_ID;
+    assert.equal((await resolveSocialProfile("GOOGLE", { idToken: randomUUID() })).providerUserId, claims.sub);
+  });
+
+  test("reset loses a concurrent code claim without changing the password", async (t) => {
+    const email = "concurrent@example.test";
+    const db = buildDb({ users: [{ id: "u1", email, passwordHash: hashPassword(fixturePassword), authVersion: 0 }] });
+    const app = await buildApp(db);
+    t.after(() => app.close());
+    const request = await app.inject({ method: "POST", url: "/auth/forgot-password/request", payload: { email } });
+    const transact = db.$transaction;
+    db.$transaction = async (fn) => {
+      db._s.passwordResetCodes[0].consumedAt = new Date();
+      return transact(fn);
+    };
+    const reset = await app.inject({ method: "POST", url: "/auth/forgot-password/reset",
+      payload: { email, code: request.json().debugCode, password: resetPassword } });
+    assert.equal(reset.statusCode, 401);
+    assert.equal(db._s.users[0].authVersion, 0);
+    assert.equal(verifyPassword(fixturePassword, db._s.users[0].passwordHash), true);
   });
 
   test("verifyOAuthState returns the signed callback payload", () => {

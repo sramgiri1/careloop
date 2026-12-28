@@ -126,13 +126,13 @@ export default async function authRoutes(app) {
   app.get("/auth/oauth/:provider/start", { config: { public: true } }, async (req, reply) => {
     const attempt = authAttemptLimit("oauth-start", clientAddress(req));
     if (attempt.limited) return rejectIfLimited(reply, attempt);
+    const callbackScheme = req.query?.callback_scheme ?? "careloop";
+    if (callbackScheme !== "careloop") return reply.code(400).send({ error: "Invalid OAuth callback scheme" });
     try {
       const provider = providerFromSlug(req.params.provider);
-      const callbackScheme = req.query?.callback_scheme?.trim() || "careloop";
       const url = buildOAuthStartUrl(provider, req, callbackScheme);
       return reply.redirect(url.toString());
     } catch (error) {
-      const callbackScheme = req.query?.callback_scheme?.trim() || "careloop";
       return reply.redirect(
         oauthCallbackRedirect({
           callbackScheme,
@@ -390,7 +390,14 @@ export default async function authRoutes(app) {
     }
 
     auditPrincipal(user.id);
-    await db.$transaction(async (tx) => {
+    const changed = await db.$transaction(async (tx) => {
+      // Claim this exact, still-valid code before changing the password.
+      const now = new Date();
+      const claim = await tx.passwordResetCode.updateMany({
+        where: { id: reset.id, userId: user.id, consumedAt: null, expiresAt: { gt: now } },
+        data: { consumedAt: now },
+      });
+      if (claim.count !== 1) return false;
       await tx.user.update({
         where: { id: user.id },
         data: {
@@ -402,8 +409,9 @@ export default async function authRoutes(app) {
         where: { userId: user.id, consumedAt: null },
         data: { consumedAt: new Date() },
       });
+      return true;
     });
-
+    if (!changed) return reply.code(401).send({ error: "Invalid or expired code" });
     return reply.send({ reset: true });
   });
 }
