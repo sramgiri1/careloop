@@ -98,6 +98,7 @@ struct CirclesView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     boardScrollView
+                        .id(mode) // Start the week at its calendar, regardless of list position.
                 }
             }
             .background(CareTheme.background.ignoresSafeArea())

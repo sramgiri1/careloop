@@ -745,6 +745,7 @@ final class CareLoopUITests: XCTestCase {
         capturePlanner("scrolled")
         week.tap()
         XCTAssertTrue(app.buttons["board-week-next"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["board-week-next"].isHittable)
         capturePlanner("agenda")
     }
 
@@ -1557,18 +1558,19 @@ final class CareLoopUITests: XCTestCase {
         app.buttons["quick-action-settings"].tap()
 
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
-        if !app.staticTexts["Notifications"].exists {
-            app.swipeUp()
-        }
-        if !app.staticTexts["Notifications"].exists {
-            app.swipeUp()
-        }
         let assignmentToggle = app.switches["Task assignments"]
         let escalationToggle = app.switches["Escalation alerts"]
         let digestToggle = app.switches["Daily digest"]
+        // Form materializes rows lazily. Seeing the section title does not
+        // imply that the last switch is on screen or available to VoiceOver.
+        for _ in 0..<5 {
+            if digestToggle.exists && digestToggle.isHittable { break }
+            app.swipeUp(velocity: .slow)
+        }
         XCTAssertTrue(assignmentToggle.waitForExistence(timeout: 3))
         XCTAssertTrue(escalationToggle.waitForExistence(timeout: 3))
         XCTAssertTrue(digestToggle.waitForExistence(timeout: 3))
+        XCTAssertTrue(digestToggle.isHittable)
         capturePlanner("notifications")
 
         digestToggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()

@@ -443,6 +443,8 @@ struct AccountPrivacyView: View {
             history = try await APIClient.shared.get("/privacy/agreements")
             loaded = true
             sharing = try await APIClient.shared.get("/privacy/sharing")
+        } catch APIError.httpError(401, _) {
+            message = "Sign in again to manage your account."
         } catch { message = error.localizedDescription }
     }
 
@@ -456,6 +458,8 @@ struct AccountPrivacyView: View {
                 "recipientId": entry.id, "paused": !entry.paused
             ])
             await refresh()
+        } catch APIError.httpError(401, _) {
+            message = "Sign in again to manage your account."
         } catch { message = error.localizedDescription }
     }
 
@@ -469,6 +473,8 @@ struct AccountPrivacyView: View {
                 "acceptedTerms": true, "termsVersion": CareLoopLegalDocument.termsVersion
             ])
             await refresh()
+        } catch APIError.httpError(401, _) {
+            message = "Sign in again to manage your account."
         } catch { message = error.localizedDescription }
     }
 
@@ -484,6 +490,8 @@ struct AccountPrivacyView: View {
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             file = ProfileFile(data: try encoder.encode(profile))
             exporting = true
+        } catch APIError.httpError(401, _) {
+            message = "Sign in again to manage your account."
         } catch { message = error.localizedDescription }
     }
 
@@ -503,6 +511,8 @@ struct AccountPrivacyView: View {
             guard appState.currentUser?.id == user.id else { return }
             appState.deletionNotice = notice
             appState.signOut()
+        } catch APIError.httpError(401, _) {
+            message = "Sign in again to manage your account."
         } catch { message = error.localizedDescription }
     }
 }

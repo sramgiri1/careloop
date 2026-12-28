@@ -16,7 +16,8 @@ struct TaskRowView: View {
                 Image(systemName: checkboxIcon)
                     .font(.title2)
                     .foregroundStyle(task.isOverdue && !closed ? warning : accent)
-                    .frame(minWidth: 44, minHeight: 44)
+                    // Leave room for fractional-point rounding in the accessibility frame.
+                    .frame(minWidth: 46, minHeight: 46)
                     .contentShape(Rectangle())
             }
             .disabled(!task.canToggleCompletion)

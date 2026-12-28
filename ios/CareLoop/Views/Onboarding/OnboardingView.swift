@@ -44,7 +44,7 @@ struct OnboardingView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                VStack(spacing: 0) {
+                ScrollView(showsIndicators: false) {
                     loginHero
 
                     VStack(spacing: 0) {
@@ -52,6 +52,7 @@ struct OnboardingView: View {
                         forgotPasswordLink
                         loginButton
                         continueDivider("or continue with")
+                            .padding(.vertical, 14)
                         socialRow
 
                         if let error {
@@ -61,13 +62,16 @@ struct OnboardingView: View {
                     .padding(.horizontal, 34)
                     .padding(.top, 26)
                 }
-
-                Spacer(minLength: 0)
+                .scrollDismissesKeyboard(.interactively)
                 loginFooter
             }
             .background(pageBackground.ignoresSafeArea())
             .fullScreenCover(isPresented: $showSignUp) {
-                signUpFlow
+                ScrollView(showsIndicators: false) {
+                    signUpFlow
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .background(pageBackground.ignoresSafeArea())
             }
             .fullScreenCover(isPresented: $showForgotPassword) {
                 forgotPasswordFlow
@@ -152,7 +156,7 @@ struct OnboardingView: View {
         VStack(spacing: 0) {
             authHero(
                 title: "Create your account",
-                subtitle: "Join thousands on their care journey",
+                subtitle: "Plan care with your family",
                 showsBackButton: true,
                 heroHeight: 252
             ) {

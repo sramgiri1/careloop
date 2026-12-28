@@ -297,7 +297,8 @@ struct CircleListView: View {
                     }()
                     Text(inviteSubtitle)
                         .font(.system(size: 13, weight: .medium, design: .rounded))
-                        .foregroundStyle(.secondary).lineLimit(1)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     if let by = invite.invitedBy {
                         Text("From \(by.name)")
                             .font(.system(size: 12, weight: .medium, design: .rounded))
