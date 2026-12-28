@@ -346,7 +346,7 @@ export default async function authRoutes(app) {
     }
 
     const user = await db.user.findUnique({ where: { email: normalizedEmail } });
-    if (!user || user.deletionRequestedAt) return reply.code(404).send({ error: "Account not found" });
+    if (!user || user.deletionRequestedAt) return reply.code(401).send({ error: "Invalid or expired code" });
 
     const reset = await db.passwordResetCode.findFirst({
       where: {
@@ -374,7 +374,7 @@ export default async function authRoutes(app) {
     }
 
     const user = await db.user.findUnique({ where: { email: normalizedEmail } });
-    if (!user || user.deletionRequestedAt) return reply.code(404).send({ error: "Account not found" });
+    if (!user || user.deletionRequestedAt) return reply.code(401).send({ error: "Invalid or expired code" });
 
     const reset = await db.passwordResetCode.findFirst({
       where: {

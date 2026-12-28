@@ -1337,6 +1337,20 @@ describe("auth routes", () => {
     assert.equal((await resolveSocialProfile("GOOGLE", { idToken: randomUUID() })).providerUserId, claims.sub);
   });
 
+  test("reset verification and completion conceal account existence", async t => {
+    const db = buildDb({ users: [{ id: "u1", email: "known@example.test" }] });
+    const app = await buildApp(db);
+    t.after(() => app.close());
+    for (const step of ["verify", "reset"]) {
+      for (const email of ["unknown@example.test", "known@example.test"]) {
+        const result = await app.inject({ method: "POST", url: "/auth/forgot-password/" + step,
+          payload: { email, code: "999999", password: resetPassword } });
+        assert.equal(result.statusCode, 401);
+        assert.deepEqual(result.json(), { error: "Invalid or expired code" });
+      }
+    }
+  });
+
   test("reset loses a concurrent code claim without changing the password", async (t) => {
     const email = "concurrent@example.test";
     const db = buildDb({ users: [{ id: "u1", email, passwordHash: hashPassword(fixturePassword), authVersion: 0 }] });
