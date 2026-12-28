@@ -35,3 +35,11 @@
 ## Integration recommendation
 
 READY_FOR_INTEGRATION. Do not describe deletion as complete while external targets remain pending.
+
+## Integration review at 6411082 · December 28
+
+Review covered settings, private question storage and export, agreements, recipient grants, invitation acceptance and appointment ownership. Password accounts must now prove control of their address by redeeming a successfully dispatched password reset before viewing or acting on mailbox invitations. Google and Apple sign-in can establish verification when the provider's verified address matches the bound account. No legacy verification is inferred. No email was sent. Existing reset codes without dispatch evidence require reissue outside the loopback test environment. The test-only fallback does not apply to staging, development or an unset environment. External delivery, account recovery messaging and signed-device verification remain release dependencies.
+
+The account summaries now redact the unscoped primary receiver name outside administrator memberships. Invitation transitions compare the pending row and revision in the transaction. Acceptance claims the invitation before creating membership and checks receiver eligibility again at activation. Membership deletion locks the member and rejects cascading loss of authored appointments. The profile export remains limited to profile, preferences, receipts and memberships. Account deletion is a pending request. Owner-prefixed local journal files are removed on successful request. Older files without proven ownership, other devices, exported files and external backups require separate review.
+
+The focused sprint2 suite passed 141 tests in 13 suites with no failures or skips, including five new privacy checks. The lead records full database and CI results separately. Keep release on hold.

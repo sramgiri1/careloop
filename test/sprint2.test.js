@@ -41,7 +41,7 @@ import authRoutes    from "../src/routes/auth.js";
 import usersRoute    from "../src/routes/users.js";
 import circlesRoute  from "../src/routes/circles.js";
 import tasksRoute    from "../src/routes/tasks.js";
-import { createOAuthState, hashPassword, issueAccessToken, verifyOAuthState, verifyPassword, resolveSocialProfile } from "../src/lib/auth.js";
+import { createOAuthState, hashValue, hashPassword, issueAccessToken, verifyOAuthState, verifyPassword, resolveSocialProfile } from "../src/lib/auth.js";
 import { ACTIVE_TERMS_VERSION } from "../src/lib/legal.js";
 import { processEscalations, processPendingReminders } from "../src/scheduler/index.js";
 
@@ -419,7 +419,7 @@ function buildDb(seed = {}) {
         return items.map((invitation) => includeInvitation(invitation, include));
       },
       update: async ({ where, data: d, include }) => {
-        const invitation = s.invitations.find((item) => item.id === where.id);
+        const invitation = s.invitations.find((item) => matchesInvitation(item, where));
         if (!invitation) throw Object.assign(new Error("NotFound"), { code: "P2025" });
         Object.assign(invitation, d, { updatedAt: new Date() });
         return includeInvitation(invitation, include);
@@ -975,6 +975,7 @@ function buildDb(seed = {}) {
 
   const txProxy = (s) => ({
     $queryRaw: async () => [{ locked: 1 }],
+    careEvent: { findFirst: async ({where}) => (seed.appointments ?? []).find(row => row.creatorMemberId === where.creatorMemberId) ?? null },
     agreementReceipt: { create: async ({ data }) => { s.receipts.push(data); return data; } },
     user:         userRepo(s),
     careCircle:   circleRepo(s),
@@ -5641,5 +5642,106 @@ describe("Scheduler escalation rules (unit)", () => {
   test("DIGEST_HOUR default is 18", () => {
     const digestHour = parseInt(process.env.DAILY_DIGEST_HOUR || "18", 10);
     assert.equal(digestHour, 18);
+  });
+});
+
+describe("invitation and membership privacy", () => {
+  function sample() {
+    return buildDb({
+      users: [{ id:"u1", email:"a@t.com", name:"Alice" }, { id:"u2", email:"b@t.com", name:"Bob" }],
+      circles: [{ id:"c1", name:"Test", recipientName:"Private" }, { id:"c2", name:"Other", recipientName:"Hidden" }],
+      members: [{ id:"m1", userId:"u1", circleId:"c1", role:"MEMBER" },
+                { id:"m2", userId:"u2", circleId:"c1", role:"ADMIN" }],
+      appointments: [{ id:"v1", creatorMemberId:"m1" }],
+      invitations: [{ id:"i1", circleId:"c2", role:"ADMIN", status:"PENDING", email:"a@t.com",
+        updatedAt:new Date(), expiresAt:new Date(Date.now()+86400000) }],
+    });
+  }
+
+  test("production and staging require verified email for invitations and redact receiver names", async t => {
+    const db = sample();
+    const app = await buildApp(db);
+    const previous = process.env.NODE_ENV;
+    t.after(async () => { process.env.NODE_ENV = previous; await app.close(); });
+    for (const env of ["production","staging"]) {
+      process.env.NODE_ENV = env;
+      const profile = (await app.inject({ method:"GET", url:"/users/me", headers:HDR })).json();
+      assert.deepEqual(profile.pendingInvites, []);
+      assert.equal(profile.memberships[0].circle.recipientName, "");
+      for (const action of ["accept","decline"]) {
+        const denied = await app.inject({ method:"POST", url:"/invitations/i1/"+action, headers:HDR, payload:{} });
+        assert.equal(denied.statusCode,403);
+      }
+      assert.equal(db._s.invitations[0].status,"PENDING");
+    }
+    db._s.users[0].emailVerifiedAt = new Date();
+    const profile = (await app.inject({ method:"GET", url:"/users/me", headers:HDR })).json();
+    assert.equal(profile.pendingInvites[0].circle.recipientName, "");
+    const accepted = await app.inject({ method:"POST", url:"/invitations/i1/accept", headers:HDR, payload:{} });
+    assert.equal(accepted.statusCode,201);
+  });
+
+  test("verified Google sign-in confirms only the original account address", async t => {
+    const db = sample();
+    db._s.identities.push({ provider:"GOOGLE", providerUserId:"verified-id", userId:"u1" });
+    const app = await buildApp(db);
+    const previous = process.env.NODE_ENV;
+    t.after(async () => { process.env.NODE_ENV = previous; await app.close(); });
+    process.env.NODE_ENV = "production";
+    let email = "changed@example.invalid";
+    t.mock.method(globalThis,"fetch", async () => Response.json({ email, email_verified:"true",
+      aud:process.env.GOOGLE_CLIENT_ID, iss:"accounts.google.com", sub:"verified-id", exp:Date.now()/1000+300 }));
+    const social = () => app.inject({ method:"POST", url:"/auth/social", payload:{provider:"GOOGLE",idToken:randomUUID()} });
+    assert.equal((await social()).statusCode,200);
+    assert.equal(db._s.users[0].emailVerifiedAt,undefined);
+    email = "a@t.com";
+    assert.equal((await social()).statusCode,200);
+    assert.ok(db._s.users[0].emailVerifiedAt);
+  });
+
+  test("only a dispatched and redeemed reset verifies a password account in production", async t => {
+    const db = sample();
+    const app = await buildApp(db);
+    const previous = process.env.NODE_ENV;
+    t.after(async () => { process.env.NODE_ENV = previous; await app.close(); });
+    process.env.NODE_ENV = "production";
+    const code = "345098";
+    const reset = { id:"code1", userId:"u1", consumedAt:null, codeHash:hashValue(code),
+      createdAt:new Date(), expiresAt:new Date(Date.now()+600000) };
+    db._s.passwordResetCodes.push(reset);
+    const redeem = () => app.inject({ method:"POST", url:"/auth/forgot-password/reset",
+      payload:{email:"a@t.com", code, password:resetPassword} });
+    assert.equal((await redeem()).statusCode,401);
+    assert.equal(db._s.users[0].emailVerifiedAt,undefined);
+    reset.emailDispatchedAt = new Date();
+    assert.equal((await redeem()).statusCode,200);
+    assert.ok(db._s.users[0].emailVerifiedAt);
+    assert.equal((await redeem()).statusCode,401);
+  });
+
+  test("concurrent revocation wins before the invitation can create membership", async t => {
+    const db = sample();
+    const app = await buildApp(db);
+    t.after(() => app.close());
+    const original = db.$transaction;
+    db.$transaction = async fn => {
+      db._s.invitations[0].status = "REVOKED";
+      return original(fn);
+    };
+    const res = await app.inject({ method:"POST", url:"/invitations/i1/accept", headers:HDR, payload:{} });
+    assert.equal(res.statusCode,409);
+    assert.equal(db._s.invitations[0].status,"REVOKED");
+    assert.equal(db._s.members.length,2);
+  });
+
+  test("self leave and admin removal preserve appointments created by the member", async t => {
+    const db = sample();
+    const app = await buildApp(db);
+    t.after(() => app.close());
+    for (const [target,headers] of [["me",HDR],["m1",await authHeaders(db._s.users[1])]]) {
+      const res = await app.inject({ method:"DELETE", url:"/circles/c1/members/"+target, headers, payload:{} });
+      assert.equal(res.statusCode,409);
+    }
+    assert.equal(db._s.members.length,2);
   });
 });

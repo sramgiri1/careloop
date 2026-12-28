@@ -230,6 +230,15 @@ export default async function authRoutes(app) {
     });
 
     if (bound.userId !== userId) return reply.code(409).send({ error: "Sign-in identity changed" });
+    // Only the Apple and Google validators require a verified address.
+    // Never promote a fixture profile or an address belonging to another account.
+    if (!localFallbackAllowed() && ["GOOGLE", "APPLE"].includes(normalizedProvider) &&
+        account.email === resolved.email && !account.emailVerifiedAt) {
+      await db.user.update({
+        where: { id: userId, email: resolved.email, deletionRequestedAt: null },
+        data: { emailVerifiedAt: new Date() },
+      });
+    }
     return reply.send(await authResponse(db, normalizedProvider, userId));
   });
 
@@ -259,7 +268,7 @@ export default async function authRoutes(app) {
     });
 
     const code = generateNumericCode(6);
-    await db.passwordResetCode.create({
+    const issued = await db.passwordResetCode.create({
       data: {
         userId: user.id,
         codeHash: hashValue(code),
@@ -268,12 +277,17 @@ export default async function authRoutes(app) {
     });
 
     if (resend && user.email) {
-      await resend.emails.send({
+      const delivery = await resend.emails.send({
         from: "CareLoop <care@updates.careloop.app>",
         to: user.email,
         subject: "Your CareLoop password reset code",
         html: `<p>Your CareLoop reset code is <strong>${code}</strong>.</p><p>It expires in ${passwordResetMinutes()} minutes.</p>`,
       });
+      if (delivery.data?.id && !delivery.error) {
+        await db.passwordResetCode.updateMany({
+          where: { id: issued.id, consumedAt: null }, data: { emailDispatchedAt: new Date() },
+        });
+      }
     }
 
     return reply.send({
@@ -304,7 +318,7 @@ export default async function authRoutes(app) {
       orderBy: { createdAt: "desc" },
     });
 
-    if (!reset || reset.codeHash !== hashValue(code)) {
+    if (!reset || (!localFallbackAllowed() && !reset.emailDispatchedAt) || reset.codeHash !== hashValue(code)) {
       return reply.code(401).send({ error: "Invalid or expired code" });
     }
 
@@ -332,7 +346,7 @@ export default async function authRoutes(app) {
       orderBy: { createdAt: "desc" },
     });
 
-    if (!reset || reset.codeHash !== hashValue(code)) {
+    if (!reset || (!localFallbackAllowed() && !reset.emailDispatchedAt) || reset.codeHash !== hashValue(code)) {
       return reply.code(401).send({ error: "Invalid or expired code" });
     }
 
@@ -349,6 +363,7 @@ export default async function authRoutes(app) {
         where: { id: user.id },
         data: {
           passwordHash: hashPassword(password),
+          ...(reset.emailDispatchedAt && !localFallbackAllowed() ? { emailVerifiedAt: now } : {}),
           authVersion: { increment: 1 },
         },
       });

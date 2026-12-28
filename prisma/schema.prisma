@@ -10,6 +10,7 @@ datasource db {
 model User {
   id                   String    @id @default(cuid())
   email                String    @unique
+  emailVerifiedAt      DateTime?
   name                 String
   phone                String?
   passwordHash         String?
@@ -64,6 +65,7 @@ model AuthIdentity {
 model PasswordResetCode {
   id         String    @id @default(cuid())
   codeHash   String
+  emailDispatchedAt DateTime?
   expiresAt  DateTime
   consumedAt DateTime?
   createdAt  DateTime  @default(now())

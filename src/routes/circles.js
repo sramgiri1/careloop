@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { assertRequestAdmin, assertRequestMember, logEvent, requireAuthenticatedUser } from "../lib/roles.js";
-import { normalizeEmail } from "../lib/auth.js";
+import { canReceiveInvitations, normalizeEmail } from "../lib/auth.js";
 import { pageResponse, parseCursorPagination, prismaCursorWindow } from "../lib/pagination.js";
 import { activationForAcceptedReceiver, activationForProxyReceiver } from "../lib/receiver-state.js";
 import { AppStoreVerificationError, verifyAppStoreTransaction } from "../lib/app-store-server.js";
@@ -219,9 +219,9 @@ export default async function circles(app) {
   async function resetRecipientInviteStateIfUnclaimed(tx, recipientId) {
     if (!recipientId) return;
     const recipient = await tx.careRecipient.findUnique({ where: { id: recipientId } });
-    if (!recipient || recipient.receiverUserId) return;
+    if (!recipient || recipient.receiverUserId || recipient.activationStatus !== "INVITED") return;
     await tx.careRecipient.update({
-      where: { id: recipientId },
+      where: { id: recipientId, receiverUserId: null, activationStatus: "INVITED" },
       data: {
         activationStatus: "DRAFT",
         consentAttestedAt: null,
@@ -266,9 +266,29 @@ export default async function circles(app) {
     return [...byRecipient.values()].sort((lhs, rhs) => rhs.latestRequestedAt - lhs.latestRequestedAt);
   }
 
+  // Check the same invitation generation in the write itself. A concurrent
+  // decline, revoke, resend or receiver activation invalidates this request.
+  function pending(invitation, requireFresh = true) {
+    return {
+      id: invitation.id, circleId: invitation.circleId, email: invitation.email,
+      status: "PENDING", updatedAt: invitation.updatedAt,
+      ...(requireFresh ? { OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] } : {}),
+    };
+  }
+
+  async function invitationTransaction(work) {
+    try { return await db.$transaction(work); }
+    catch (error) {
+      if (["P2025", "P2002", "P2034"].includes(error.code)) {
+        throw Object.assign(new Error("Invitation changed. Refresh and retry."), { statusCode: 409 });
+      }
+      throw error;
+    }
+  }
+
   async function markInvitationExpired(tx, invitation) {
     await tx.invitation.update({
-      where: { id: invitation.id },
+      where: pending(invitation, false),
       data: { status: "EXPIRED" },
     });
     await resetRecipientInviteStateIfUnclaimed(tx, invitation.recipientId);
@@ -1170,6 +1190,23 @@ export default async function circles(app) {
     return reply.code(204).send();
   });
 
+  async function removeMembership(member, actorId, selfRemoved) {
+    return db.$transaction(async tx => {
+      // The FK check on new appointments must wait until the removal finishes.
+      await tx.$queryRaw`SELECT id FROM "CircleMember" WHERE id = ${member.id} FOR UPDATE`;
+      const appointment = await tx.careEvent.findFirst({
+        where: { creatorMemberId: member.id }, select: { id: true },
+      });
+      if (appointment) return false;
+      await tx.circleMember.delete({ where: { id: member.id, circleId: member.circleId, role: member.role } });
+      await logEvent(tx, {
+        type: "MEMBER_REMOVED", circleId: member.circleId, actorId,
+        payload: { memberId: member.id, ...(selfRemoved ? { selfRemoved: true } : {}) },
+      });
+      return true;
+    });
+  }
+
   // DELETE /circles/:id/members/me — authenticated self-leave
   app.delete("/circles/:id/members/me", async (req, reply) => {
     const { userId } = req.body ?? {};
@@ -1193,13 +1230,9 @@ export default async function circles(app) {
       }
     }
 
-    await db.circleMember.delete({ where: { id: member.id } });
-    await logEvent(db, {
-      type: "MEMBER_REMOVED",
-      circleId: req.params.id,
-      actorId: authenticatedUserId,
-      payload: { memberId: member.id, selfRemoved: true },
-    });
+    if (!await removeMembership(member, authenticatedUserId, true)) {
+      return reply.code(409).send({ error: "Resolve authored appointments before removing this member." });
+    }
     return reply.code(204).send();
   });
 
@@ -1309,7 +1342,7 @@ export default async function circles(app) {
     });
     if (existingPending) {
       if (invitationHasExpired(existingPending)) {
-        await db.$transaction((tx) => markInvitationExpired(tx, existingPending));
+        await invitationTransaction((tx) => markInvitationExpired(tx, existingPending));
       } else {
         return reply.code(409).send({ error: "A pending invitation already exists for this email" });
       }
@@ -1373,9 +1406,9 @@ export default async function circles(app) {
       return reply.code(409).send({ error: "Only pending invitations can be resent" });
     }
 
-    const resent = await db.$transaction(async (tx) => {
+    const resent = await invitationTransaction(async (tx) => {
       const updated = await tx.invitation.update({
-        where: { id: req.params.inviteId },
+        where: pending(invitation, false),
         data: { expiresAt: invitationExpiryDate() },
         include: invitationInclude,
       });
@@ -1414,13 +1447,13 @@ export default async function circles(app) {
       return reply.code(409).send({ error: "Only pending invitations can be revoked" });
     }
     if (invitationHasExpired(invitation)) {
-      await db.$transaction((tx) => markInvitationExpired(tx, invitation));
+      await invitationTransaction((tx) => markInvitationExpired(tx, invitation));
       return reply.code(409).send({ error: "Invitation has expired" });
     }
 
-    await db.$transaction(async (tx) => {
+    await invitationTransaction(async (tx) => {
       await tx.invitation.update({
-        where: { id: req.params.inviteId },
+        where: pending(invitation),
         data: { status: "REVOKED" },
       });
       await resetRecipientInviteStateIfUnclaimed(tx, invitation.recipientId);
@@ -1457,8 +1490,9 @@ export default async function circles(app) {
         return reply.code(400).send({ error: "Cannot remove the last admin" });
     }
 
-    await db.circleMember.delete({ where: { id: req.params.memberId } });
-    await logEvent(db, { type: "MEMBER_REMOVED", circleId: req.params.id, actorId: authenticatedUserId, payload: { memberId: req.params.memberId } });
+    if (!await removeMembership(target, authenticatedUserId, false)) {
+      return reply.code(409).send({ error: "Resolve authored appointments before removing this member." });
+    }
     return reply.code(204).send();
   });
 
@@ -1634,6 +1668,9 @@ export default async function circles(app) {
     ]);
     if (!invitation) return reply;
     if (!user) return reply.code(404).send({ error: "User not found" });
+    if (!canReceiveInvitations(user)) {
+      return reply.code(403).send({ error: "Verify your email with a password reset or verified sign-in first." });
+    }
     if (normalizeEmail(user.email) !== invitation.email) {
       return reply.code(403).send({ error: "Invitation email does not match the authenticated user" });
     }
@@ -1650,12 +1687,20 @@ export default async function circles(app) {
       return reply.code(409).send({ error: `Invitation is already ${invitation.status.toLowerCase()}` });
     }
     if (invitationHasExpired(invitation)) {
-      await db.$transaction((tx) => markInvitationExpired(tx, invitation));
+      await invitationTransaction((tx) => markInvitationExpired(tx, invitation));
       return reply.code(409).send({ error: "Invitation has expired" });
     }
     if (!await ensureCircleCapacity(authenticatedUserId, reply)) return reply;
 
-    const member = await db.$transaction(async (tx) => {
+    const member = await invitationTransaction(async (tx) => {
+      await tx.invitation.update({
+        where: pending(invitation),
+        data: {
+          status: "ACCEPTED",
+          acceptedAt: new Date(),
+          acceptedById: authenticatedUserId,
+        },
+      });
       const created = await tx.circleMember.create({
         data: { circleId: invitation.circleId, userId: authenticatedUserId, role: invitation.role },
       });
@@ -1663,7 +1708,8 @@ export default async function circles(app) {
       if (invitation.role === "RECIPIENT") {
         if (invitation.recipientId) {
           await tx.careRecipient.update({
-            where: { id: invitation.recipientId },
+            where: { id: invitation.recipientId, circleId: invitation.circleId, receiverUserId: null,
+              activationStatus: { in: ["DRAFT", "INVITED"] } },
             data: activationForAcceptedReceiver(authenticatedUserId),
           });
         } else {
@@ -1683,14 +1729,6 @@ export default async function circles(app) {
         }
       }
 
-      await tx.invitation.update({
-        where: { id: invitation.id },
-        data: {
-          status: "ACCEPTED",
-          acceptedAt: new Date(),
-          acceptedById: authenticatedUserId,
-        },
-      });
       await tx.event.create({
         data: {
           type: "INVITE_ACCEPTED",
@@ -1729,6 +1767,9 @@ export default async function circles(app) {
     ]);
     if (!invitation) return reply;
     if (!user) return reply.code(404).send({ error: "User not found" });
+    if (!canReceiveInvitations(user)) {
+      return reply.code(403).send({ error: "Verify your email with a password reset or verified sign-in first." });
+    }
     if (normalizeEmail(user.email) !== invitation.email) {
       return reply.code(403).send({ error: "Invitation email does not match the authenticated user" });
     }
@@ -1736,13 +1777,13 @@ export default async function circles(app) {
       return reply.code(409).send({ error: `Invitation is already ${invitation.status.toLowerCase()}` });
     }
     if (invitationHasExpired(invitation)) {
-      await db.$transaction((tx) => markInvitationExpired(tx, invitation));
+      await invitationTransaction((tx) => markInvitationExpired(tx, invitation));
       return reply.code(409).send({ error: "Invitation has expired" });
     }
 
-    await db.$transaction(async (tx) => {
+    await invitationTransaction(async (tx) => {
       await tx.invitation.update({
-        where: { id: invitation.id },
+        where: pending(invitation),
         data: { status: "DECLINED" },
       });
       await resetRecipientInviteStateIfUnclaimed(tx, invitation.recipientId);

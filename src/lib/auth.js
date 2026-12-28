@@ -86,9 +86,20 @@ export function verifyPassword(password, passwordHash) {
   return crypto.timingSafeEqual(storedBuffer, derived);
 }
 
+// Test fixtures run on the loopback-only API without an external mailbox.
+export function canReceiveInvitations(user) {
+  return Boolean(user?.emailVerifiedAt) || localFallbackAllowed();
+}
+
 export function sanitizeUser(user) {
   if (!user) return user;
   const { passwordHash, deletionRequestedAt, ...safe } = user;
+  // The circle summary stores the primary receiver's name, regardless of
+  // this member's grants. Scoped receiver data comes from the circle route.
+  const redacted = row => row.circle ? { ...row, circle: { ...row.circle, recipientName: "" } } : row;
+  if (safe.memberships) safe.memberships = safe.memberships.map(row => row.role === "ADMIN" ? row : redacted(row));
+  if (safe.pendingInvites) safe.pendingInvites = canReceiveInvitations(user)
+    ? safe.pendingInvites.map(redacted) : [];
   return safe;
 }
 

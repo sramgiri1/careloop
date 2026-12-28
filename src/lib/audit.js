@@ -87,7 +87,7 @@ async function mutate(tx, model, operation, args) {
   if (before) facts.before = state(before);
   if (Number.isInteger(result.count)) facts.count = result.count;
   if (model === "user") {
-    facts.changes = ["passwordHash","pushToken","authVersion","termsAcceptedAt","deletionRequestedAt",
+    facts.changes = ["passwordHash","emailVerifiedAt","pushToken","authVersion","termsAcceptedAt","deletionRequestedAt",
       "notifAssignments","notifDigest","notifEscalations","notificationPreview"].filter(k => Object.hasOwn(args.data ?? {},k));
   }
   const objectId = result.id ?? where?.id ?? result.taskId ?? where?.taskId;
