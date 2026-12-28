@@ -3,6 +3,15 @@ import XCTest
 
 final class OnboardingValidationTests: XCTestCase {
 
+    func testReleaseRequiresHTTPSAndDebugOnlyAllowsLoopbackHTTP() {
+        XCTAssertTrue(APIBaseURLPolicy.permits("https://example.invalid", debug: false))
+        XCTAssertFalse(APIBaseURLPolicy.permits("http://127.0.0.1:3000", debug: false))
+        XCTAssertTrue(APIBaseURLPolicy.permits("http://127.0.0.1:3000", debug: true))
+        for url in ["http://127.0.0.1.example.invalid", "http://localhost", "https://user@example.invalid", "https://example.invalid?query"] {
+            XCTAssertFalse(APIBaseURLPolicy.permits(url, debug: true))
+        }
+    }
+
     func test_signIn_requiresEmailAndPassword() {
         XCTAssertFalse(OnboardingValidation.signIn(email: "", password: ""))
         XCTAssertFalse(OnboardingValidation.signIn(email: "alex@example.com", password: "short"))

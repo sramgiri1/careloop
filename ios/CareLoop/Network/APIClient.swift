@@ -161,14 +161,20 @@ enum APIError: LocalizedError {
 
 
 enum APIBaseURLPolicy {
+    static func permits(_ raw: String, debug: Bool) -> Bool {
+        guard let url = URLComponents(string: raw), let host = url.host, !host.isEmpty,
+              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil
+        else { return false }
+        return url.scheme == "https" || (debug && url.scheme == "http" && host == "127.0.0.1")
+    }
+
     static func normalized(_ raw: String) -> String {
-        guard let parsed = URL(string: raw), let host = parsed.host?.lowercased() else {
-            fatalError("API_BASE_URL must be an absolute URL")
-        }
-        let local = host == "localhost" || host == "127.0.0.1" || host == "::1"
-        if parsed.scheme == "https" || (parsed.scheme == "http" && local) {
-            return raw
-        }
-        fatalError("API_BASE_URL must use https except for local networking")
+        #if DEBUG
+        let debug = true
+        #else
+        let debug = false
+        #endif
+        guard permits(raw, debug: debug) else { fatalError("Invalid API origin") }
+        return raw
     }
 }

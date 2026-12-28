@@ -394,8 +394,10 @@ extension APIClient {
     }
 
     func fetchUserByEmail(_ email: String) async throws -> CareUser {
-        let encoded = email.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? email
-        return try await get("/users/by-email?email=\(encoded)")
+        let user = try await fetchCurrentUser()
+        guard user.email.lowercased() == email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        else { throw APIError.httpError(403, "Account does not match") }
+        return user
     }
 
     func updateTimezone(userId: String, timezone: String) async throws -> CareUser {
