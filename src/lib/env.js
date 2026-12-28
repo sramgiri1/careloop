@@ -30,6 +30,11 @@ function parseUrl(raw) {
   }
 }
 
+function databaseRole(url) {
+  try { return decodeURIComponent(url?.username ?? ""); }
+  catch { return ""; }
+}
+
 function addPartialConfigIssue(env, keys, errors, label) {
   const present = keys.filter((key) => value(env, key));
   if (present.length > 0 && present.length < keys.length) {
@@ -53,17 +58,18 @@ export function validateProductionEnvironment(env = process.env) {
   const databaseUrl = value(env, "DATABASE_URL");
   if (databaseUrl) {
     const parsed = parseUrl(databaseUrl);
-    if (!parsed || !["postgres:", "postgresql:"].includes(parsed.protocol)) {
+    if (!parsed || !["postgres:", "postgresql:"].includes(parsed.protocol) || !databaseRole(parsed) ||
+        !parsed.hostname || parsed.pathname.length < 2) {
       errors.push("DATABASE_URL must be a valid postgres/postgresql connection string");
     } else {
       const host = parsed.hostname.toLowerCase();
       const sslMode = parsed.searchParams.get("sslmode");
-      const isLocal = host === "localhost" || host === "127.0.0.1" || host === "::1";
+      const isLocal = host === "localhost" || host === "127.0.0.1" || host === "[::1]";
       const isSupabase = host.endsWith(".supabase.co") || host.includes("supabase");
       if (isSupabase && sslMode !== "require") {
         errors.push("DATABASE_URL for Supabase must include sslmode=require");
-      } else if (!isLocal && !sslMode) {
-        warnings.push("DATABASE_URL points to remote Postgres without an explicit sslmode");
+      } else if (!isLocal && !["require", "verify-ca", "verify-full"].includes(sslMode)) {
+        errors.push("Remote DATABASE_URL requires SSL");
       }
     }
   }
@@ -71,11 +77,14 @@ export function validateProductionEnvironment(env = process.env) {
   const maintenance = value(env, "MAINTENANCE_DATABASE_URL");
   if (!maintenance) {
     errors.push("MAINTENANCE_DATABASE_URL is required for production maintenance jobs");
-  } else if (maintenance) {
+  } else {
     const api = parseUrl(databaseUrl);
     const jobs = parseUrl(maintenance);
-    if (!jobs || !["postgres:", "postgresql:"].includes(jobs.protocol) || !jobs.username ||
-        api?.username === jobs.username || api?.pathname !== jobs.pathname) {
+    if (!jobs || !["postgres:", "postgresql:"].includes(jobs.protocol) || !databaseRole(jobs) ||
+        !api || databaseRole(api) === databaseRole(jobs) || api.pathname !== jobs.pathname ||
+        api.hostname.toLowerCase() !== jobs.hostname.toLowerCase() ||
+        (api.port || "5432") !== (jobs.port || "5432") ||
+        (api.searchParams.get("schema") || "public") !== (jobs.searchParams.get("schema") || "public")) {
       errors.push("MAINTENANCE_DATABASE_URL must use a separate role on the application database");
     } else if (!["localhost", "127.0.0.1", "[::1]"].includes(jobs.hostname)
         && !["require", "verify-ca", "verify-full"].includes(jobs.searchParams.get("sslmode"))) {
@@ -102,7 +111,7 @@ export function validateProductionEnvironment(env = process.env) {
       errors.push("PUBLIC_API_BASE_URL must be a valid https URL in production");
     } else if (["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname.toLowerCase())) {
       errors.push("PUBLIC_API_BASE_URL must not point to localhost in production");
-    } else if (/(^|\.)(example|invalid|test|localhost)\.?$/i.test(parsed.hostname) ||
+    } else if (/(^|\.)(example|example\.(com|org|net)|invalid|test|localhost)\.?$/i.test(parsed.hostname) ||
                parsed.username || parsed.password || parsed.pathname !== "/" || parsed.search || parsed.hash) {
       errors.push("PUBLIC_API_BASE_URL must be a real HTTPS origin without credentials, path, query or fragment");
     }

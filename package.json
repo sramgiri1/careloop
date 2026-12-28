@@ -11,7 +11,7 @@
     "postinstall": "prisma generate",
     "predev": "prisma migrate deploy && prisma generate",
     "dev": "node scripts/dev.js",
-    "prestart": "prisma migrate deploy && prisma generate",
+    "prestart": "prisma generate",
     "start": "node src/index.js",
     "careloop:demo": "node scripts/careloop-demo-room-setup.js",
     "migrate": "prisma migrate dev",

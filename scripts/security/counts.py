@@ -32,15 +32,23 @@ def codeql(directory):
         if any(not i["executionSuccessful"] for i in run.get("invocations", [])):
             raise ValueError("CodeQL execution failed")
     areas = Counter()
+    # Fixed labels only. Never echo arbitrary rule IDs or report text.
+    known = {"js/missing-rate-limiting": "rate limiting",
+             "js/insufficient-password-hash": "password hashing"}
+    groups = Counter()
     for run in runs:
         artifacts = run.get("artifacts", [])
         for hit in run["results"]:
+            groups[known.get(hit.get("ruleId"), "other")] += 1
             locations = hit.get("locations") or [{}]
             source = locations[0].get("physicalLocation", {}).get("artifactLocation", {})
             if not source.get("uri") and 0 <= source.get("index", -1) < len(artifacts):
                 source = artifacts[source["index"]].get("location", {})
             areas[scope(source.get("uri", ""))] += 1
     count = sum(areas.values())
+    if groups["rate limiting"] or groups["password hashing"]:
+        print("Baseline rule counts: " + ", ".join(
+            f"{groups[k]} {k}" for k in ("rate limiting", "password hashing", "other")))
     print("Primary locations: " + ", ".join(
         f"{areas[k]} {k}" for k in ("product", "tests", "tooling", "other")))
     print(f"CodeQL: {count} results")

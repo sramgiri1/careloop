@@ -202,7 +202,7 @@ export async function recoverRevocations(db) {
     await db.$transaction(async tx => {
       const claim = await tx.auditRecovery.deleteMany({where:{id:row.id}});
       if (claim.count !== 1) return;
-      await tx.auditEntry.create({ data:{
+      await tx.auditEntry.create({ select:{id:true}, data:{
         requestId:row.requestId, recordedAt:row.recordedAt, actorRef:row.actorRef,
         actorRole:"ADMIN", circleRef:row.circleRef, objectRef:row.grantRef,
         action:"careRecipientAccess.update", category:"access", source:"recovery", outcome:"success",

@@ -34,7 +34,7 @@ class ReportTests(unittest.TestCase):
                 codeql(root)
             hit = {"message": {"text": "private"}, "locations": [
                 {"physicalLocation": {"artifactLocation": {"index": 0}}}]}
-            run = {"tool": {"driver": {"name": "CodeQL"}}, "results": [hit, {}],
+            run = {"tool": {"driver": {"name": "CodeQL"}}, "results": [{**hit, "ruleId": "js/insufficient-password-hash"}, {"ruleId": "private"}],
                    "artifacts": [{"location": {"uri": "src/private.js"}}]}
             Path(root, "test.sarif").write_text(json.dumps({"runs": [run]}))
             buf = io.StringIO()
@@ -42,6 +42,7 @@ class ReportTests(unittest.TestCase):
                 codeql(root)
             self.assertIn("1 product", buf.getvalue())
             self.assertIn("1 other", buf.getvalue())
+            self.assertIn("0 rate limiting, 1 password hashing, 1 other", buf.getvalue())
             self.assertIn("review=2", buf.getvalue())
             self.assertNotIn("private", buf.getvalue())
 

@@ -7,7 +7,7 @@ function baseEnv(overrides = {}) {
     NODE_ENV: "production",
     DATABASE_URL: "postgresql://postgres:password@db.example.supabase.co:5432/postgres?sslmode=require",
     AUTH_TOKEN_SECRET: "0123456789abcdef0123456789abcdef",
-    PUBLIC_API_BASE_URL: "https://api.example.org",
+    PUBLIC_API_BASE_URL: "https://api.fixture.dev",
     AUDIT_REFERENCE_KEY: "independent-synthetic-test-key-32-chars",
     MAINTENANCE_DATABASE_URL: "postgresql://jobs:password@db.example.supabase.co:5432/postgres?sslmode=require",
     DAILY_DIGEST_HOUR: "8",
@@ -61,8 +61,13 @@ describe("production environment validation", () => {
 test("production rejects placeholder origins, shared keys and unverified maintenance config", () => {
   const bad = [
     { PUBLIC_API_BASE_URL: "https://api.careloop.example" },
-    { PUBLIC_API_BASE_URL: "https://user:secret@api.example.org/" },
+    { PUBLIC_API_BASE_URL: "https://user:secret@api.fixture.dev/" },
     { PUBLIC_API_BASE_URL: "https://[::1]" },
+    { PUBLIC_API_BASE_URL: "https://api.example.org" },
+    { DATABASE_URL: "postgresql://api:password@db.fixture.dev:5432/postgres?sslmode=disable" },
+    { MAINTENANCE_DATABASE_URL: baseEnv().MAINTENANCE_DATABASE_URL.replace("jobs:", "%70ostgres:") },
+    { MAINTENANCE_DATABASE_URL: baseEnv().MAINTENANCE_DATABASE_URL.replace("db.", "other.") },
+    { MAINTENANCE_DATABASE_URL: baseEnv().MAINTENANCE_DATABASE_URL + "&schema=other" },
     { AUDIT_REFERENCE_KEY: baseEnv().AUTH_TOKEN_SECRET },
     { MAINTENANCE_DATABASE_URL: baseEnv().DATABASE_URL },
     { MAINTENANCE_DATABASE_URL: "" },

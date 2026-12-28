@@ -91,6 +91,7 @@ jobs:
           test "$(cat "$RUNNER_TEMP/planner.count")" -gt 0
           cmp "$RUNNER_TEMP/planner.count" "$RUNNER_TEMP/planner_restore.count"
           psql -X "${DATABASE_URL%/*}/planner_restore" -v ON_ERROR_STOP=1 -f docs/sql/verify-roles.sql
+          DATABASE_URL="${DATABASE_URL%/*}/planner_restore" node scripts/verify-restored-roles.js
       - if: always()
         run: npm run check:ios-release-hygiene
   release:
