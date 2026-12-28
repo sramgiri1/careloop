@@ -1,8 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHmac, randomUUID } from "node:crypto";
 
+import { auditWindows } from "./audit-policy.js";
+
 const context = new AsyncLocalStorage();
-const days = { read: 30, delivery: 14, security: 90, care: 90, access: 180, oversight: 180 };
+const days = auditWindows();
 const models = {
   user: "security", authIdentity: "security", passwordResetCode: "security",
   agreementReceipt: "access", careCircle: "access", invitation: "access",

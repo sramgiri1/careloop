@@ -1,3 +1,4 @@
+import { auditWindows } from "./audit-policy.js";
 import { isIP } from "node:net";
 
 const REQUIRED_PRODUCTION_ENV = Object.freeze([
@@ -46,6 +47,7 @@ function addPartialConfigIssue(env, keys, errors, label) {
 export function validateProductionEnvironment(env = process.env) {
   const errors = [];
   const warnings = [];
+  try { auditWindows(env); } catch (error) { errors.push(error.message); }
 
   for (const key of REQUIRED_PRODUCTION_ENV) {
     if (!value(env, key)) errors.push(`${key} is required`);
