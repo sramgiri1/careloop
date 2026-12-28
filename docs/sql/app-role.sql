@@ -51,4 +51,4 @@ GRANT SELECT, DELETE ON "User", "TaskComment", "Event", "Invitation" TO careloop
 GRANT SELECT ON "CircleMember", "CareRecipient", "Task" TO careloop_operator;
 -- Prisma also writes the modification timestamp when clearing a user reference.
 GRANT UPDATE ("assigneeId", "completedById", "updatedAt") ON "Task" TO careloop_operator;
-GRANT SELECT ("creatorMemberId") ON "CareEvent" TO careloop_operator;
+GRANT SELECT (id, "creatorMemberId") ON "CareEvent" TO careloop_operator;
