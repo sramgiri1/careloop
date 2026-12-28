@@ -262,9 +262,15 @@ private struct CircleHomeContent: View {
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(teal)
             if typeSize < .xxLarge { Spacer(minLength: 0) }
-            Text(activeRecipients.count == 1 ? "1 care receiver" : "\(activeRecipients.count) care receivers")
-                .font(.footnote)
-                .foregroundStyle(mid)
+            let count = activeRecipients.count
+            let description = count == 1 ? "1 active care receiver" : "\(count) active care receivers"
+            ViewThatFits(in: .horizontal) {
+                Text(description).fixedSize(horizontal: true, vertical: false)
+                Text(count == 1 ? "1 active receiver" : "\(count) active receivers")
+            }
+            .font(.footnote)
+            .foregroundStyle(mid)
+            .accessibilityLabel(description)
         }
     }
 

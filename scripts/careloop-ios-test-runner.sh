@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 if [[ -n "${CARELOOP_IOS_ROOT:-}" ]]; then
@@ -37,7 +38,7 @@ Suites:
 
 Environment:
   CARELOOP_XCODE_DESTINATION overrides the simulator destination.
-  CARELOOP_API_BASE_URL overrides the local API health URL.
+  CARELOOP_API_BASE_URL sets the loopback API for the app, tests and health checks.
 USAGE
 }
 
@@ -60,6 +61,13 @@ wait_for_api() {
 }
 
 ensure_api_running() {
+  if ! [[ "$API_BASE_URL" =~ ^http://127\.0\.0\.1:([1-9][0-9]{3,4})$ ]] ||
+      (( BASH_REMATCH[1] < 1024 || BASH_REMATCH[1] > 65535 )); then
+    echo "Set CARELOOP_API_BASE_URL to a loopback URL like http://127.0.0.1:3000." >&2
+    exit 64
+  fi
+  export PORT="${BASH_REMATCH[1]}"
+  export TEST_RUNNER_CARELOOP_TEST_PORT="$PORT"
   mkdir -p "$RUNTIME_DIR"
   if healthcheck; then
     echo "CareLoop API already healthy at $API_BASE_URL"
@@ -69,7 +77,7 @@ ensure_api_running() {
   echo "Starting CareLoop API for API-backed iOS tests..."
   (
     cd "$PROJECT_DIR"
-    npm run start
+    npm run prestart && exec node src/index.js
   ) >"$API_LOG" 2>&1 &
   API_PID="$!"
   wait_for_api 60
@@ -100,7 +108,8 @@ run_xcode() {
   xcodebuild test \
     -project "$IOS_DIR/CareLoop.xcodeproj" \
     -scheme CareLoop \
-    -destination "$DESTINATION" \
+    -configuration Debug "CARELOOP_API_BASE_URL=$API_BASE_URL" \
+    -destination "$DESTINATION" -parallel-testing-enabled NO \
     "$@"
 }
 

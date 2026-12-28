@@ -30,6 +30,14 @@ private struct RecordingLaunchSession {
 }
 
 final class CareLoopUITests: XCTestCase {
+    private var testAPI: String {
+        let value = ProcessInfo.processInfo.environment["CARELOOP_TEST_PORT"] ?? "3000"
+        guard let port = UInt16(value), port >= 1024 else {
+            preconditionFailure("Invalid loopback test port")
+        }
+        return "http://127.0.0.1:\(port)"
+    }
+
     override func setUpWithError() throws {
         continueAfterFailure = false
     }
@@ -253,7 +261,7 @@ final class CareLoopUITests: XCTestCase {
             "email": email,
             "password": password
         ])
-        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:3000/auth/login"))
+        let url = try XCTUnwrap(URL(string: "\(testAPI)/auth/login"))
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -330,7 +338,7 @@ final class CareLoopUITests: XCTestCase {
 
     private func waitForAPIHealth(timeout: TimeInterval = 30) async throws {
         let startedAt = Date()
-        let healthURL = try XCTUnwrap(URL(string: "http://127.0.0.1:3000/health"))
+        let healthURL = try XCTUnwrap(URL(string: "\(testAPI)/health"))
 
         while Date().timeIntervalSince(startedAt) < timeout {
             do {
@@ -359,7 +367,7 @@ final class CareLoopUITests: XCTestCase {
             "termsVersion": "careloop-terms-2026-05-28"
         ]
         let body = try JSONSerialization.data(withJSONObject: payload)
-        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:3000/auth/signup"))
+        let url = try XCTUnwrap(URL(string: "\(testAPI)/auth/signup"))
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -377,7 +385,7 @@ final class CareLoopUITests: XCTestCase {
         accessToken: String,
         jsonBody: [String: Any]? = nil
     ) throws -> URLRequest {
-        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:3000\(path)"))
+        let url = try XCTUnwrap(URL(string: "\(testAPI)\(path)"))
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
@@ -463,6 +471,7 @@ final class CareLoopUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Welcome back"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Log in"].exists)
         XCTAssertTrue(app.buttons["Sign up"].exists)
+        capturePlanner("welcome")
     }
 
     @MainActor
@@ -475,12 +484,14 @@ final class CareLoopUITests: XCTestCase {
         let termsCheckbox = app.buttons["signup-terms-checkbox"]
         XCTAssertTrue(termsCheckbox.waitForExistence(timeout: 5))
         XCTAssertEqual(termsCheckbox.value as? String, "Not accepted")
+        capturePlanner("signup")
 
         XCTAssertTrue(app.buttons["signup-terms-link-button"].waitForExistence(timeout: 3))
         app.buttons["signup-terms-link-button"].tap()
 
         XCTAssertTrue(app.otherElements["terms-conditions-screen"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["CareLoop Terms & Conditions"].exists)
+        capturePlanner("terms")
         XCTAssertTrue(app.buttons["terms-conditions-ok-button"].waitForExistence(timeout: 3))
         app.buttons["terms-conditions-ok-button"].tap()
 
@@ -496,6 +507,7 @@ final class CareLoopUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Your Care Circles"].exists)
         XCTAssertTrue(app.buttons["create-circle-button"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["join-circle-button"].waitForExistence(timeout: 3))
+        capturePlanner("directory")
     }
 
     @MainActor
@@ -728,6 +740,9 @@ final class CareLoopUITests: XCTestCase {
         let task = app.buttons["task-card-t2"]
         XCTAssertTrue(task.waitForExistence(timeout: 5))
         capturePlanner("all")
+        let list = app.scrollViews["task-board-screen"]
+        list.swipeUp()
+        capturePlanner("scrolled")
         week.tap()
         XCTAssertTrue(app.buttons["board-week-next"].waitForExistence(timeout: 5))
         capturePlanner("agenda")
@@ -828,6 +843,7 @@ final class CareLoopUITests: XCTestCase {
 
         XCTAssertTrue(app.staticTexts["People & Access"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["pending-invite-resend-invite-caregiver"].waitForExistence(timeout: 3))
+        capturePlanner("invitations")
         app.buttons["pending-invite-resend-invite-caregiver"].tap()
         XCTAssertTrue(app.staticTexts["Nina Caregiver"].waitForExistence(timeout: 3))
 
@@ -895,7 +911,7 @@ final class CareLoopUITests: XCTestCase {
 
         XCTAssertTrue(app.scrollViews["caregiver-dashboard"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Your caregiver dashboard"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["0 care receivers"].exists)
+        XCTAssertTrue(app.staticTexts["0 active care receivers"].exists)
         XCTAssertTrue(app.staticTexts["No upcoming tasks"].exists)
         XCTAssertFalse(app.staticTexts["Maya"].exists)
         XCTAssertFalse(app.staticTexts["David"].exists)
@@ -930,6 +946,7 @@ final class CareLoopUITests: XCTestCase {
 
         XCTAssertTrue(app.staticTexts["Care Receiver Management"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Activation controls task access"].exists)
+        capturePlanner("profiles")
         XCTAssertTrue(app.staticTexts["UPGRADE REQUESTS"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["2 caregivers requested Premium for David"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["Latest request from Bianca Backup."].exists)
@@ -1509,6 +1526,27 @@ final class CareLoopUITests: XCTestCase {
     }
 
     @MainActor
+    func test_accountPrivacyOffersExportAndCanCancelDeletion() throws {
+        let app = launchApp(arguments: ["-careloop-ui-scenario", "organizer-home"])
+        XCTAssertTrue(app.scrollViews["organizer-dashboard"].waitForExistence(timeout: 5))
+        openTab("More", in: app)
+        tapQuickAction("quick-action-settings", in: app)
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        capturePlanner("settings")
+        tapQuickAction("account-privacy", in: app)
+        XCTAssertTrue(app.buttons["account-export"].waitForExistence(timeout: 5))
+        capturePlanner("privacy")
+        tapQuickAction("delete-account", in: app)
+        let prompt = app.alerts["Delete your CareLoop account?"]
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+        XCTAssertTrue(prompt.buttons["Request deletion"].exists)
+        capturePlanner("deletion")
+        prompt.buttons["Cancel"].tap()
+        waitForDisappearance(of: prompt, timeout: 5)
+        XCTAssertTrue(app.buttons["account-export"].exists)
+    }
+
+    @MainActor
     func test_settingsNotificationPreferencesCanBeChanged() throws {
         let app = launchApp(arguments: ["-careloop-ui-scenario", "organizer-home"])
         let dashboard = app.scrollViews["organizer-dashboard"]
@@ -1531,6 +1569,7 @@ final class CareLoopUITests: XCTestCase {
         XCTAssertTrue(assignmentToggle.waitForExistence(timeout: 3))
         XCTAssertTrue(escalationToggle.waitForExistence(timeout: 3))
         XCTAssertTrue(digestToggle.waitForExistence(timeout: 3))
+        capturePlanner("notifications")
 
         digestToggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         let digestOff = NSPredicate(format: "value == %@", "0")
@@ -1780,6 +1819,7 @@ final class CareLoopUITests: XCTestCase {
         let app = openPlanner(helper)
         tapQuickAction("quick-action-my-task-board", in: app)
         tapQuickAction("Help requests", in: app)
+        capturePlanner("help")
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
