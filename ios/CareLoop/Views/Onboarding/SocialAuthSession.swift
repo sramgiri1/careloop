@@ -1,14 +1,12 @@
+import CryptoKit
+import Security
 import AuthenticationServices
 import Foundation
 import UIKit
 
 struct AuthCallbackPayload {
-    let email: String?
-    let name: String?
-    let providerUserId: String?
-    let idToken: String?
-    let accessToken: String?
-    let providerError: String?
+    let exchangeCode: String
+    let codeVerifier: String
 }
 
 enum SocialAuthError: LocalizedError {
@@ -72,15 +70,10 @@ final class SocialAuthSession: NSObject, ObservableObject {
                     return
                 }
 
-                let payload = AuthProviderConfiguration.parseCallback(url: callbackURL)
-                if let providerError = payload.providerError, !providerError.isEmpty {
-                    continuation.resume(throwing: SocialAuthError.provider(providerError))
-                    return
-                }
-                if payload.email == nil && payload.name == nil && payload.providerUserId == nil && payload.idToken == nil && payload.accessToken == nil {
-                    continuation.resume(throwing: SocialAuthError.callbackMissingData)
-                } else {
-                    continuation.resume(returning: payload)
+                do {
+                    continuation.resume(returning: try config.parseCallback(url: callbackURL))
+                } catch {
+                    continuation.resume(throwing: error)
                 }
             }
 
@@ -109,13 +102,23 @@ extension SocialAuthSession: ASWebAuthenticationPresentationContextProviding {
 struct AuthProviderConfiguration {
     let url: URL
     let callbackScheme: String
+    let codeVerifier: String
+
+    private static func base64URL(_ data: Data) -> String {
+        data.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+
+    static func challenge(for verifier: String) -> String {
+        base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))
+    }
 
     static func load(provider: AuthProvider) throws -> AuthProviderConfiguration {
         guard
             let baseURL = Bundle.main.object(forInfoDictionaryKey: "API_BASE_URL") as? String,
             !baseURL.isEmpty,
             let callbackScheme = Bundle.main.object(forInfoDictionaryKey: "AUTH_CALLBACK_SCHEME") as? String,
-            !callbackScheme.isEmpty
+            callbackScheme == "careloop"
         else {
             throw SocialAuthError.missingConfiguration
         }
@@ -131,7 +134,14 @@ struct AuthProviderConfiguration {
             throw SocialAuthError.invalidConfiguration
         }
         components.path = "/auth/oauth/\(slug)/start"
+        var bytes = [UInt8](repeating: 0, count: 32)
+        guard SecRandomCopyBytes(kSecRandomDefault, 32, &bytes) == errSecSuccess else {
+            throw SocialAuthError.invalidConfiguration
+        }
+        let verifier = base64URL(Data(bytes))
         components.queryItems = [
+            URLQueryItem(name: "code_challenge", value: challenge(for: verifier)),
+            URLQueryItem(name: "code_challenge_method", value: "S256"),
             URLQueryItem(name: "callback_scheme", value: callbackScheme)
         ]
 
@@ -139,24 +149,19 @@ struct AuthProviderConfiguration {
             throw SocialAuthError.invalidConfiguration
         }
 
-        return AuthProviderConfiguration(url: url, callbackScheme: callbackScheme)
+        return AuthProviderConfiguration(url: url, callbackScheme: callbackScheme, codeVerifier: verifier)
     }
 
-    static func parseCallback(url: URL) -> AuthCallbackPayload {
-        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        let email = components?.queryItems?.first(where: { $0.name == "email" })?.value
-        let name = components?.queryItems?.first(where: { $0.name == "name" })?.value
-        let providerUserId = components?.queryItems?.first(where: { $0.name == "provider_user_id" || $0.name == "sub" || $0.name == "id" })?.value
-        let idToken = components?.queryItems?.first(where: { $0.name == "id_token" })?.value
-        let accessToken = components?.queryItems?.first(where: { $0.name == "access_token" })?.value
-        let providerError = components?.queryItems?.first(where: { $0.name == "error" })?.value
-        return AuthCallbackPayload(
-            email: email,
-            name: name,
-            providerUserId: providerUserId,
-            idToken: idToken,
-            accessToken: accessToken,
-            providerError: providerError
-        )
+    func parseCallback(url: URL) throws -> AuthCallbackPayload {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              components.scheme == callbackScheme, components.host == "auth",
+              components.port == nil, components.user == nil, components.password == nil,
+              components.path.isEmpty, components.fragment == nil,
+              let items = components.queryItems, items.count == 1, items[0].name == "code",
+              let code = items[0].value, code.utf8.count == 43,
+              code.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil else {
+            throw SocialAuthError.callbackMissingData
+        }
+        return AuthCallbackPayload(exchangeCode: code, codeVerifier: codeVerifier)
     }
 }

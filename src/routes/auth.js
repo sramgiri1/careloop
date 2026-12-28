@@ -1,3 +1,4 @@
+import { oauthGrants } from "../lib/oauth-grants.js";
 import { Prisma } from "@prisma/client";
 import { Resend } from "resend";
 import {
@@ -10,6 +11,7 @@ import {
   normalizeAuthProvider,
   normalizeEmail,
   oauthCallbackRedirect,
+  oauthRedirectUri,
   passwordResetExpiry,
   passwordResetMinutes,
   providerFromSlug,
@@ -59,67 +61,20 @@ export default async function authRoutes(app) {
   const db = app.db;
   const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 
+  const grants = oauthGrants();
   async function handleOAuthCallback(req, reply) {
     const attempt = authAttemptLimit("oauth-callback", clientAddress(req));
     if (attempt.limited) return rejectIfLimited(reply, attempt);
-    let provider;
-    let state;
-    let code;
-    let upstreamError;
-    let user;
-
     try {
-      provider = providerFromSlug(req.params.provider);
-      state = req.body?.state ?? req.query?.state;
-      code = req.body?.code ?? req.query?.code;
-      upstreamError = req.body?.error ?? req.query?.error;
-      user = req.body?.user ?? req.query?.user;
-
-      const verifiedState = verifyOAuthState(state);
-      const callbackScheme = verifiedState.callbackScheme;
-
-      if (verifiedState.provider !== provider) {
-        throw new Error("OAuth provider mismatch");
-      }
-
-      if (upstreamError) {
-        return reply.redirect(
-          oauthCallbackRedirect({
-            callbackScheme,
-            provider,
-            error: `${provider} sign-in was cancelled or denied.`,
-          })
-        );
-      }
-
-      if (!code) {
-        return reply.redirect(
-          oauthCallbackRedirect({
-            callbackScheme,
-            provider,
-            error: `${provider} did not return an authorization code.`,
-          })
-        );
-      }
-
-      const redirectUri = `${process.env.PUBLIC_API_BASE_URL?.replace(/\/+$/, "") || `${req.protocol || req.headers["x-forwarded-proto"] || "http"}://${req.headers["x-forwarded-host"] || req.headers.host}`}/auth/oauth/${provider.toLowerCase()}/callback`;
-      const payload = await exchangeOAuthCode(provider, { code, redirectUri, user });
-      return reply.redirect(oauthCallbackRedirect({ callbackScheme, provider, payload }));
-    } catch (error) {
-      const callbackScheme = (() => {
-        try {
-          return state ? verifyOAuthState(state).callbackScheme : "careloop";
-        } catch {
-          return "careloop";
-        }
-      })();
-      return reply.redirect(
-        oauthCallbackRedirect({
-          callbackScheme,
-          provider: provider || "OAUTH",
-          error: error.message || "Authentication failed",
-        })
-      );
+      const provider = providerFromSlug(req.params.provider);
+      const { state, code, error, user } = req.method === "POST" ? req.body : req.query;
+      if (verifyOAuthState(state).provider !== provider) throw new Error("Provider mismatch");
+      const challenge = grants.consumeState(state);
+      if (error || typeof code !== "string" || !code) throw new Error("Sign-in incomplete");
+      const profile = await exchangeOAuthCode(provider, { code, redirectUri: oauthRedirectUri(provider), user });
+      return reply.redirect(oauthCallbackRedirect(grants.issue(provider, challenge, profile)));
+    } catch {
+      return reply.redirect(oauthCallbackRedirect());
     }
   }
 
@@ -130,16 +85,11 @@ export default async function authRoutes(app) {
     if (callbackScheme !== "careloop") return reply.code(400).send({ error: "Invalid OAuth callback scheme" });
     try {
       const provider = providerFromSlug(req.params.provider);
-      const url = buildOAuthStartUrl(provider, req, callbackScheme);
+      const url = buildOAuthStartUrl(provider, callbackScheme);
+      grants.start(url.searchParams.get("state"), req.query.code_challenge, req.query.code_challenge_method);
       return reply.redirect(url.toString());
-    } catch (error) {
-      return reply.redirect(
-        oauthCallbackRedirect({
-          callbackScheme,
-          provider: req.params.provider?.toUpperCase() || "OAUTH",
-          error: error.message || "Authentication is not available",
-        })
-      );
+    } catch {
+      return reply.redirect(oauthCallbackRedirect());
     }
   });
 
@@ -204,15 +154,11 @@ export default async function authRoutes(app) {
 
     let resolved;
     try {
-      resolved = await resolveSocialProfile(normalizedProvider, {
-        idToken,
-        accessToken,
-        email,
-        name,
-        providerUserId,
-      });
-    } catch (error) {
-      return reply.code(401).send({ error: error.message });
+      resolved = Object.hasOwn(req.body, "exchangeCode") || Object.hasOwn(req.body, "codeVerifier")
+        ? grants.redeem(normalizedProvider, req.body.exchangeCode, req.body.codeVerifier)
+        : await resolveSocialProfile(normalizedProvider, { idToken, accessToken, email, name, providerUserId });
+    } catch {
+      return reply.code(401).send({ error: "Unable to verify sign-in" });
     }
 
     if (!resolved.email) {

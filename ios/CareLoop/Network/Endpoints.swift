@@ -350,11 +350,8 @@ extension APIClient {
 
     func socialAuth(
         provider: AuthProvider,
-        idToken: String?,
-        accessToken: String?,
-        providerUserId: String?,
-        email: String?,
-        name: String?,
+        exchangeCode: String,
+        codeVerifier: String,
         acceptedTerms: Bool = false,
         termsVersion: String? = nil
     ) async throws -> AuthResult {
@@ -362,11 +359,8 @@ extension APIClient {
             "provider": provider.apiValue,
             "acceptedTerms": acceptedTerms,
         ]
-        if let idToken { body["idToken"] = idToken }
-        if let accessToken { body["accessToken"] = accessToken }
-        if let providerUserId { body["providerUserId"] = providerUserId }
-        if let email { body["email"] = email }
-        if let name { body["name"] = name }
+        body["exchangeCode"] = exchangeCode
+        body["codeVerifier"] = codeVerifier
         if let termsVersion { body["termsVersion"] = termsVersion }
         return try await postAny("/auth/social", body: body)
     }

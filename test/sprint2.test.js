@@ -1,7 +1,7 @@
 // Sprint 2 backend tests — push notifications, scheduler rules, route contracts
 // Run: node --test test/sprint2.test.js
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 const fixturePassword = randomUUID();
 const resetPassword = randomUUID();
 
@@ -11,6 +11,7 @@ function premiumDate(days) {
   return new Date(Date.now() + days * 86_400_000);
 }
 
+process.env.NODE_ENV = "test";
 process.env.AUTH_TOKEN_SECRET  = randomUUID();
 process.env.DISABLE_SCHEDULER = "true";
 process.env.RESEND_API_KEY     = "";   // force simulated email mode
@@ -1209,7 +1210,7 @@ describe("auth routes", () => {
       });
 
       assert.equal(res.statusCode, 401);
-      assert.equal(res.json().error, "Google authentication payload is incomplete");
+      assert.equal(res.json().error, "Unable to verify sign-in");
       assert.equal(app.db._s.users.length, 0);
     } finally {
       if (previousNodeEnv === undefined) {
@@ -1286,7 +1287,7 @@ describe("auth routes", () => {
     const app = await buildApp(buildDb());
     const res = await app.inject({
       method: "GET",
-      url: "/auth/oauth/google/start?callback_scheme=careloop",
+      url: "/auth/oauth/google/start?callback_scheme=careloop&code_challenge_method=S256&code_challenge=" + "a".repeat(43),
     });
     assert.equal(res.statusCode, 302);
     assert.match(res.headers.location, /^https:\/\/accounts\.google\.com\/o\/oauth2\/v2\/auth\?/);
@@ -1295,6 +1296,72 @@ describe("auth routes", () => {
     assert.match(res.headers.location, /client_id=google-client/);
     assert.match(res.headers.location, /redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fauth%2Foauth%2Fgoogle%2Fcallback/);
     await app.close();
+  });
+
+  test("OAuth app handoff consumes state and verifier-bound code once without leaking profile or tokens", async t => {
+    const app = await buildApp(buildDb());
+    t.after(() => app.close());
+    const verifier = randomUUID() + randomUUID();
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
+    const url = "/auth/oauth/google/start?code_challenge_method=S256&code_challenge=" + challenge;
+    const start = await app.inject({ method: "GET", url, headers: { "x-forwarded-host": "invalid.example", "x-forwarded-proto": "https" } });
+    const consent = new URL(start.headers.location);
+    assert.equal(consent.searchParams.get("redirect_uri"), "http://localhost:3000/auth/oauth/google/callback");
+    const state = consent.searchParams.get("state");
+    const providerToken = randomUUID();
+    const profile = { email: "example@example.invalid", name: "Synthetic", sub: "id-1", aud: "google-client",
+      iss: "https://accounts.google.com", exp: Math.floor(Date.now()/1000) + 60, email_verified: "true" };
+    t.mock.method(globalThis, "fetch", async target => Response.json(String(target).includes("tokeninfo")
+      ? profile : { id_token: providerToken, access_token: randomUUID() }));
+    const callback = () => app.inject({ method:"GET", url:"/auth/oauth/google/callback?state=" + state + "&code=synthetic" });
+    const result = await callback();
+    assert.match(result.headers.location, /^careloop:\/\/auth\?code=[a-zA-Z0-9_-]{43}$/);
+    assert.equal((await callback()).headers.location, "careloop://auth?error=sign_in_failed");
+    const exchangeCode = new URL(result.headers.location).searchParams.get("code");
+    const submit = () => app.inject({ method:"POST", url:"/auth/social", payload:{
+      provider: "GOOGLE", exchangeCode, codeVerifier: verifier, acceptedTerms:true, termsVersion:ACTIVE_TERMS_VERSION,
+    } });
+    const [first, replay] = await Promise.all([submit(), submit()]);
+    assert.deepEqual([first.statusCode, replay.statusCode].sort(), [200, 401]);
+    assert.equal(app.db._s.users.length, 1);
+    assert.equal(app.db._s.users[0].email, profile.email);
+  });
+
+  test("OAuth rejects invalid challenges, wrong verifier, mismatched provider and stale grants", async t => {
+    const { oauthGrants } = await import("../src/lib/oauth-grants.js");
+    const grants = oauthGrants();
+    const verifier = randomUUID() + randomUUID();
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
+    const now = Date.now();
+    const clock = t.mock.method(Date, "now", () => now);
+    assert.throws(() => grants.start("state", challenge, "plain"));
+    assert.throws(() => grants.start("state", "", "S256"));
+    grants.start("state", challenge, "S256");
+    const issue = () => grants.issue("GOOGLE", challenge, { providerUserId:"synthetic" });
+    const code = issue();
+    assert.throws(() => grants.redeem("GOOGLE", code, "z".repeat(43)));
+    assert.throws(() => grants.redeem("GOOGLE", code, verifier));
+    assert.throws(() => grants.redeem("APPLE", issue(), verifier));
+    const expired = issue();
+    clock.mock.mockImplementation(() => now + 60_000);
+    assert.throws(() => grants.redeem("GOOGLE", expired, verifier), /Expired/);
+    clock.mock.mockImplementation(() => now + 300_000);
+    assert.throws(() => grants.consumeState("state"), /Expired/);
+  });
+
+  test("OAuth redirect origin is mandatory outside explicit development and test modes", async () => {
+    const { oauthRedirectUri } = await import("../src/lib/auth.js");
+    const origin = process.env.PUBLIC_API_BASE_URL;
+    try {
+      delete process.env.PUBLIC_API_BASE_URL;
+      process.env.NODE_ENV = "staging";
+      assert.throws(() => oauthRedirectUri("GOOGLE"));
+      process.env.PUBLIC_API_BASE_URL = "http://localhost:3000";
+      assert.throws(() => oauthRedirectUri("GOOGLE"));
+    } finally {
+      process.env.NODE_ENV = "test";
+      process.env.PUBLIC_API_BASE_URL = origin;
+    }
   });
 
   test("OAuth callbacks are limited to the registered app scheme", async (t) => {

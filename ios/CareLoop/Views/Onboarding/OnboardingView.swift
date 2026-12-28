@@ -836,11 +836,8 @@ struct OnboardingView: View {
                 let payload = try await socialAuth.signIn(with: provider)
                 let result = try await APIClient.shared.socialAuth(
                     provider: provider,
-                    idToken: payload.idToken,
-                    accessToken: payload.accessToken,
-                    providerUserId: payload.providerUserId,
-                    email: payload.email,
-                    name: payload.name,
+                    exchangeCode: payload.exchangeCode,
+                    codeVerifier: payload.codeVerifier,
                     acceptedTerms: showSignUp && createAcceptedTerms,
                     termsVersion: showSignUp && createAcceptedTerms ? CareLoopLegalDocument.termsVersion : nil
                 )

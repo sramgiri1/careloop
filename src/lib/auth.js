@@ -120,12 +120,16 @@ function signStatePayload(serialized) {
     .digest("base64url");
 }
 
-function publicBaseUrlFor(request) {
+export function oauthRedirectUri(provider) {
+  const local = ["test", "development"].includes(process.env.NODE_ENV);
   const configured = process.env.PUBLIC_API_BASE_URL?.trim();
-  if (configured) return configured.replace(/\/+$/, "");
-  const protocol = request.protocol || request.headers["x-forwarded-proto"] || "http";
-  const host = request.headers["x-forwarded-host"] || request.headers.host;
-  return `${protocol}://${host}`;
+  const base = new URL(configured || (local ? "http://127.0.0.1:3000" : ""));
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname);
+  if (base.username || base.password || base.search || base.hash ||
+      (base.protocol !== "https:" && !(local && loopback && base.protocol === "http:"))) {
+    throw new Error("Invalid OAuth origin");
+  }
+  return base.href.replace(/\/+$/, "") + "/auth/oauth/" + provider.toLowerCase() + "/callback";
 }
 
 function buildAppRedirect(callbackScheme, params) {
@@ -226,13 +230,13 @@ export function normalizeAuthProvider(provider) {
   return ["GOOGLE", "FACEBOOK", "APPLE"].includes(normalized) ? normalized : null;
 }
 
-export function buildOAuthStartUrl(provider, request, callbackScheme) {
+export function buildOAuthStartUrl(provider, callbackScheme) {
   if (!isOAuthConfigured(provider)) {
     throw new Error(`${provider} sign-in is not configured yet.`);
   }
 
   const state = createOAuthState({ provider, callbackScheme });
-  const redirectUri = `${publicBaseUrlFor(request)}/auth/oauth/${provider.toLowerCase()}/callback`;
+  const redirectUri = oauthRedirectUri(provider);
 
   switch (provider) {
     case "GOOGLE": {
@@ -376,18 +380,8 @@ export async function exchangeOAuthCode(provider, { code, redirectUri, user }) {
   }
 }
 
-export function oauthCallbackRedirect({ callbackScheme, provider, payload, error }) {
-  if (error) {
-    return buildAppRedirect(callbackScheme, { provider, error });
-  }
-  return buildAppRedirect(callbackScheme, {
-    provider,
-    email: payload.email,
-    name: payload.name,
-    provider_user_id: payload.providerUserId,
-    id_token: payload.idToken,
-    access_token: payload.accessToken,
-  });
+export function oauthCallbackRedirect(code) {
+  return buildAppRedirect("careloop", code ? { code } : { error: "sign_in_failed" });
 }
 
 async function googleProfileFromIdToken(idToken) {

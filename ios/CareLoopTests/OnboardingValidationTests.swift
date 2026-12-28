@@ -63,10 +63,21 @@ final class OnboardingValidationTests: XCTestCase {
         XCTAssertTrue(OnboardingValidation.helperText(for: .apple).contains("CareLoop account"))
     }
 
-    func test_authCallbackParsing_readsEmailAndName() {
-        let url = URL(string: "careloop://auth?email=alex%40example.com&name=Alex%20Caregiver")!
-        let payload = AuthProviderConfiguration.parseCallback(url: url)
-        XCTAssertEqual(payload.email, "alex@example.com")
-        XCTAssertEqual(payload.name, "Alex Caregiver")
+    func test_authCallbackParsing_requiresOneCodeAndRejectsProfileFields() throws {
+        let config = try AuthProviderConfiguration.load(provider: .google)
+        let query = try XCTUnwrap(URLComponents(url: config.url, resolvingAgainstBaseURL: false)?.queryItems)
+        XCTAssertTrue(query.contains(.init(name: "code_challenge_method", value: "S256")))
+        XCTAssertTrue(query.contains(.init(name: "code_challenge", value: AuthProviderConfiguration.challenge(for: config.codeVerifier))))
+        XCTAssertFalse(config.url.absoluteString.contains(config.codeVerifier))
+        let code = String(repeating: "x", count: 43)
+        let callback = "careloop://auth?code=" + code
+        let payload = try config.parseCallback(url: XCTUnwrap(URL(string: callback)))
+        XCTAssertEqual(payload.exchangeCode, code)
+        XCTAssertEqual(payload.codeVerifier, config.codeVerifier)
+        for invalid in ["careloop://auth?email=alex%40example.com&name=Alex%20Caregiver",
+                        "careloop://other?code=" + code, callback + "&code=" + code,
+                        callback + "&access_token=unexpected", "careloop://auth?error=untrusted"] {
+            XCTAssertThrowsError(try config.parseCallback(url: XCTUnwrap(URL(string: invalid))))
+        }
     }
 }
