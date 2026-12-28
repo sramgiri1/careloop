@@ -1167,6 +1167,20 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(PlannerOrder.open(rows).map(\.id), ["past", "a", "b", "d"])
     }
 
+    func testArchivedTasksDoNotContributeToOverdueIndicators() {
+        func overdue(_ status: TaskStatus, archived: Bool = false) -> Bool {
+            CareTask(id: "t", title: "Call", notes: nil, dueAt: Date().addingTimeInterval(-3600),
+                     status: status, priority: .normal, completedAt: nil,
+                     archivedAt: archived ? Date() : nil, circleId: "c", creatorId: "owner",
+                     assigneeId: nil, assignee: nil).isOverdue
+        }
+        XCTAssertTrue(overdue(.pending))
+        XCTAssertFalse(overdue(.inProgress))
+        XCTAssertFalse(overdue(.pending, archived: true))
+        XCTAssertFalse(overdue(.done))
+        XCTAssertFalse(overdue(.skipped))
+    }
+
     func testLocalWeekAcrossClockChange() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.firstWeekday = 2
@@ -1180,6 +1194,16 @@ final class PlannerTests: XCTestCase {
 }
 
 final class PlannerRowPresentationTests: XCTestCase {
+    @MainActor
+    func testTaskMetadataPreservesNamesAndOptionalFallbacks() {
+        XCTAssertEqual(TaskRowView.metadata(receiver: "Maya", assignee: "Carlos", assigned: true),
+                       "For Maya · Assigned to Carlos")
+        XCTAssertEqual(TaskRowView.metadata(receiver: nil, assignee: nil, assigned: true), "Assigned")
+        XCTAssertEqual(TaskRowView.metadata(receiver: "Maya", assignee: nil, assigned: false),
+                       "For Maya · Unassigned")
+        XCTAssertEqual(TaskRowView.metadata(receiver: nil, assignee: nil, assigned: false), "Unassigned")
+    }
+
     func testOnlyCompletedTasksCreditACompleter() {
         XCTAssertEqual(TaskStatus.skipped.rowDescription(completedBy: "Alex"), "Skipped")
         XCTAssertEqual(TaskStatus.done.rowDescription(completedBy: "Alex"), "Done by Alex")

@@ -132,7 +132,7 @@ struct CareTask: Identifiable, Codable, Hashable {
 
     var isOverdue: Bool {
         guard let due = dueAt else { return false }
-        return due < Date() && status == .pending
+        return due < Date() && archivedAt == nil && status == .pending
     }
 
     var recurrence: TaskRecurrence? {

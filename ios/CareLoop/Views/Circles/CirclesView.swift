@@ -261,7 +261,33 @@ struct CirclesView: View {
             .pickerStyle(.segmented)
             .accessibilityIdentifier("task-board-mode")
 
-            if multipleRecipients { recipientFilterRow }
+            if multipleRecipients {
+                if typeSize.isAccessibilitySize {
+                    Menu {
+                        Picker("Care receiver", selection: $selectedRecipient) {
+                            Text("All").tag("all")
+                            ForEach(receivers) { receiver in
+                                Text(receiver.name).tag(receiver.id)
+                            }
+                        }
+                    } label: {
+                        let selected = receivers.first { $0.id == selectedRecipient }
+                        Label(selected?.name ?? "All", systemImage: "person.2")
+                            .padding(.trailing, 46)
+                            .font(.subheadline.weight(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .overlay(alignment: .trailing) {
+                                Image(systemName: "chevron.down").accessibilityHidden(true)
+                            }
+                    }
+                    .accessibilityHint("Filter by care receiver")
+                    .accessibilityIdentifier("board-receiver-menu")
+                    .tint(CareTheme.accent)
+                } else {
+                    recipientFilterRow
+                }
+            }
         }
         .padding(.horizontal, 16)
         .padding(.top, 4)
@@ -357,8 +383,12 @@ struct CirclesView: View {
     }
 
     private func dayTitle(_ day: Date) -> String {
+        let today = Calendar.current.isDate(day, inSameDayAs: now)
+        if typeSize.isAccessibilitySize {
+            return today ? "Today" : day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        }
         let date = day.formatted(date: .complete, time: .omitted)
-        return Calendar.current.isDate(day, inSameDayAs: now) ? "Today · \(date)" : date
+        return today ? "Today · \(date)" : date
     }
 
     private func weekTitle(from first: Date, through last: Date) -> String {
@@ -423,7 +453,7 @@ struct CirclesView: View {
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(dayTitle(day))
+        .accessibilityLabel(day.formatted(date: .complete, time: .omitted))
         .accessibilityValue("\(count) upcoming")
         .accessibilityHint(selected ? "Show the whole week" : "Show this day")
         .accessibilityAddTraits(selected ? .isSelected : [])

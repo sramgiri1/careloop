@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct TaskRowView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let task: CareTask
     let onToggle: () -> Void
     let onOpen: () -> Void
@@ -39,7 +40,7 @@ struct TaskRowView: View {
                         }
                         Text(metaLine)
                             .foregroundStyle(.secondary)
-                            .lineLimit(2)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                         if task.priority == .urgent || task.priority == .high {
                             Text(task.priority == .urgent ? "Urgent" : "High priority")
                                 .fontWeight(.semibold).foregroundStyle(warning)
@@ -64,17 +65,14 @@ struct TaskRowView: View {
     }
 
     private var metaLine: String {
-        // End optional chaining before map so this is Optional.map on String?,
-        // not String.map over characters (which would yield [String]?).
-        let receiverName = task.recipient?.name
-        return [receiverName.map { "For \($0)" }, owner]
-            .compactMap { $0 }
-            .joined(separator: " · ")
+        Self.metadata(receiver: task.recipient?.name, assignee: task.assignee?.name,
+                      assigned: task.assigneeId != nil)
     }
 
-    private var owner: String {
-        if let name = task.assignee?.name { return "Assigned to \(name)" }
-        return task.assigneeId == nil ? "Unassigned" : "Assigned"
+    static func metadata(receiver: String?, assignee: String?, assigned: Bool) -> String {
+        let owner = assignee.map { "Assigned to \($0)" } ?? (assigned ? "Assigned" : "Unassigned")
+        guard let receiver, !receiver.isEmpty else { return owner }
+        return "For \(receiver) · \(owner)"
     }
 
     private var checkboxIcon: String {

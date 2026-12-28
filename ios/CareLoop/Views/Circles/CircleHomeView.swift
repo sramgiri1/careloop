@@ -188,7 +188,7 @@ private struct CircleHomeContent: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if !typeSize.isAccessibilitySize { dashboardHeader }
-                if !loading && error == nil { todayStatus }
+                if !typeSize.isAccessibilitySize && !loading && error == nil { todayStatus }
                 previewSection
                 if !loading && error == nil {
                     NavigationLink {
@@ -206,7 +206,10 @@ private struct CircleHomeContent: View {
                     }
                     .accessibilityIdentifier("today-help-requests")
                 }
-                if typeSize.isAccessibilitySize { dashboardHeader }
+                if typeSize.isAccessibilitySize {
+                    if !loading && error == nil { todayStatus }
+                    dashboardHeader
+                }
             }
             .padding(16)
         }
@@ -266,19 +269,28 @@ private struct CircleHomeContent: View {
     }
 
     private var todayStatus: some View {
-        HStack(spacing: 8) {
-            statusChip("\(openTaskCount) open", "checklist")
-            statusChip("\(overdueCount) overdue", "exclamationmark.circle")
+        let open = PlannerOrder.open(tasks)
+        return rowLayout {
+            statusMetric("Open", value: open.count, tint: dark)
+            statusMetric("Due today", value: CircleHomePolicy.dueTodayCount(in: open), tint: teal)
+            statusMetric("Overdue", value: overdueCount, tint: overdueCount > 0 ? warning : mid)
         }
-        .accessibilityElement(children: .combine)
+        .padding(12)
+        .background(card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityIdentifier("today-task-summary")
     }
 
-    private func statusChip(_ title: String, _ icon: String) -> some View {
-        Label(title, systemImage: icon)
-            .font(.subheadline.weight(.semibold))
-            .padding(.horizontal, 12)
-            .frame(minHeight: 36)
-            .background(card, in: Capsule())
+    private func statusMetric(_ title: String, value: Int, tint: Color) -> some View {
+        let layout = typeSize >= .xxLarge
+            ? AnyLayout(HStackLayout(spacing: 10))
+            : AnyLayout(VStackLayout(spacing: 2))
+        return layout {
+            Text("\(value)").font(.title3.bold()).monospacedDigit().foregroundStyle(tint)
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(mid)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: typeSize >= .xxLarge ? .leading : .center)
+        .accessibilityElement(children: .combine)
     }
 
     private var receiverHeader: some View {
@@ -426,17 +438,35 @@ private struct CircleHomeContent: View {
             .accessibilityIdentifier(accessibilityIdentifier)
     }
 
+    private func peopleShortcut(_ title: String, icon: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Image(systemName: icon).font(.title3).foregroundStyle(teal).accessibilityHidden(true)
+            Text(title).font(.subheadline.bold()).foregroundStyle(dark)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+        .padding(12)
+        .background(card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .contentShape(Rectangle())
+    }
+
     @ViewBuilder
     private func peopleActions(circle: CareCircle) -> some View {
         if isOrganizer {
-            HStack(spacing: 10) {
-                secondaryActionLink(title: "Receivers", icon: "heart.text.square.fill", tint: teal, subtitle: "Manage", accessibilityIdentifier: "quick-action-care-receivers") {
-                    RecipientManagementView()
+            rowLayout {
+                NavigationLink { RecipientManagementView() } label: {
+                    peopleShortcut("Receivers", icon: "heart.text.square.fill")
                 }
-                secondaryActionLink(title: "Access", icon: "person.2.fill", tint: teal, subtitle: "Invite", accessibilityIdentifier: "quick-action-people-access") {
-                    MemberListView()
+                .accessibilityHint("Manage receiver profiles")
+                .accessibilityIdentifier("quick-action-care-receivers")
+                NavigationLink { MemberListView() } label: {
+                    peopleShortcut("People & Access", icon: "person.2.fill")
                 }
+                .accessibilityHint("Invite people and manage access")
+                .accessibilityIdentifier("quick-action-people-access")
             }
+            .buttonStyle(.plain)
         } else {
             secondaryActionLink(title: "Care Circle", icon: "person.2.fill", tint: teal, subtitle: "See your support team", accessibilityIdentifier: "quick-action-care-circle") {
                 MemberListView()
@@ -802,11 +832,11 @@ private struct CircleHomeContent: View {
     }
 
     private var openTaskCount: Int {
-        tasks.filter { $0.status != .done && $0.status != .skipped }.count
+        PlannerOrder.open(tasks).count
     }
 
     private var overdueCount: Int {
-        tasks.filter(\.isOverdue).count
+        PlannerOrder.open(tasks).filter(\.isOverdue).count
     }
 
     private var completedTaskCount: Int {
