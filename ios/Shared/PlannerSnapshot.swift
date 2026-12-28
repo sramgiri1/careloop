@@ -96,6 +96,14 @@ enum WidgetSummary {
         let count: Int
     }
 
+    static func inAgenda(_ item: PlannerSnapshot.Item, at now: Date, onlyMine: Bool,
+                         visitsAvailable: Bool, calendar: Calendar = .current) -> Bool {
+        guard let due = item.due else { return false }
+        let today = calendar.isDate(due, inSameDayAs: now)
+        if item.appointment { return visitsAvailable && !onlyMine && today && due > now }
+        return (!onlyMine || item.mine) && (due < now || today)
+    }
+
     static func dayParts(_ tasks: [PlannerSnapshot.Item], at now: Date,
                          calendar: Calendar = .current) -> [Bucket] {
         var counts = [0, 0, 0, 0]

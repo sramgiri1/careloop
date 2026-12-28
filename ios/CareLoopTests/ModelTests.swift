@@ -1263,6 +1263,18 @@ final class WidgetSummaryTests: XCTestCase {
                              appointment: appointment, receiverID: "patient", unassigned: unassigned)
     }
 
+    func testTodayAgendaSeparatesOverdueTasksFromUpcomingVisits() {
+        let rows = [task(-1), task(8, appointment: true), task(10, mine: true),
+                    task(11, appointment: true), task(24, appointment: true), task(nil)]
+        func ids(_ mine: Bool, _ visits: Bool) -> [String] {
+            rows.filter { WidgetSummary.inAgenda($0, at: time(9), onlyMine: mine,
+                                                visitsAvailable: visits, calendar: calendar) }.map(\.id)
+        }
+        XCTAssertEqual(ids(false, true), ["-1", "10", "11"])
+        XCTAssertEqual(ids(true, true), ["10"])
+        XCTAssertEqual(ids(false, false), ["-1", "10"])
+    }
+
     func testDayPartsCountOverdueOnceAndIgnoreVisitsUndatedAndFutureDays() {
         let rows = [task(-1), task(8), task(9), task(12), task(17), task(24), task(nil),
                     task(11, appointment: true)]

@@ -118,12 +118,11 @@ private struct PlannerProvider: AppIntentTimelineProvider {
         let rows = snapshot.items.filter { item in
             if let receiver = filter.receiver, PlannerPerson.key(item, in: snapshot) != receiver.id { return false }
             if panel == .appointments { return item.appointment && (item.due ?? .distantPast) > date }
-            if item.appointment || (filter.onlyMine && !item.mine) { return false }
             if panel == .today {
-                guard let due = item.due else { return false }
-                return due < date || Calendar.current.isDate(due, inSameDayAs: date)
+                return WidgetSummary.inAgenda(item, at: date, onlyMine: filter.onlyMine,
+                                              visitsAvailable: snapshot.visitsAvailable == true)
             }
-            return true
+            return !item.appointment && (!filter.onlyMine || item.mine)
         }.sorted { ($0.due ?? .distantFuture) < ($1.due ?? .distantFuture) }
         return PlannerEntry(date: date, snapshot: snapshot, rows: rows, filtered: scoped)
     }
@@ -310,7 +309,9 @@ private struct PlannerCard: View {
     }
 
     private var daySummary: some View {
-        let parts = WidgetSummary.dayParts(entry.rows, at: entry.date).filter { $0.count > 0 }
+        let visits = entry.rows.filter { $0.appointment }.count
+        let parts = (WidgetSummary.dayParts(entry.rows, at: entry.date) +
+                     [WidgetSummary.Bucket(id: "Visits", count: visits)]).filter { $0.count > 0 }
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 6) {
                 ForEach(parts) { part in
@@ -330,7 +331,7 @@ private struct PlannerCard: View {
             }
             .frame(height: 6)
             .accessibilityHidden(true)
-            if family == .systemLarge && entry.snapshot?.detailed == false && !typeSize.isAccessibilitySize {
+            if family == .systemLarge && entry.snapshot?.detailed == false && !typeSize.isAccessibilitySize && visits < entry.rows.count {
                 Divider()
                 workload
             }
@@ -385,7 +386,7 @@ private struct PlannerCard: View {
         ForEach(Array(entry.rows.prefix(limit))) { item in
             HStack(spacing: 5) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.title).font(.subheadline.bold())
+                    Text(item.appointment && panel == .today ? "Visit · \(item.title)" : item.title).font(.subheadline.bold())
                         .lineLimit(family == .systemSmall ? 2 : 1)
                     let detail = metadata(item)
                     if !detail.isEmpty {
