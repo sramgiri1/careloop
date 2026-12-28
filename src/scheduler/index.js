@@ -396,7 +396,7 @@ export async function purgeExpiredResetCodesJob(db, logger = console, now = new 
   return result;
 }
 
-export function startScheduler(db, logger = console) {
+export function startScheduler(db, logger = console, maintenance = db) {
   if (process.env.DISABLE_SCHEDULER === "true") {
     logger.info?.("CareLoop scheduler disabled via DISABLE_SCHEDULER=true");
     return { stop() {} };
@@ -404,11 +404,11 @@ export function startScheduler(db, logger = console) {
 
   const jobs = [
     cron.schedule("*/5 * * * *", async () => {
-      try { await recoverRevocations(db); }
+      try { await recoverRevocations(maintenance); }
       catch { logger.error?.("Audit recovery failed"); }
     }),
     cron.schedule("17 3 * * *", async () => {
-      try { await expireEvidence(db); }
+      try { await expireEvidence(maintenance); }
       catch { logger.error?.("Audit expiration failed"); }
     }),
     cron.schedule("* * * * *", async () => {
@@ -448,7 +448,7 @@ export function startScheduler(db, logger = console) {
     }),
     cron.schedule("0 * * * *", async () => {
       try {
-        await purgeExpiredResetCodesJob(db, logger);
+        await purgeExpiredResetCodesJob(maintenance, logger);
       } catch (error) {
         logger.error?.("purgeExpiredResetCodes failed");
       }

@@ -23,6 +23,7 @@ export async function requestDeletion(db, id, authVersion) {
     const contributions = await tx.task.count({ where: { creatorId: id } });
     if (memberships.length || profiles.length || contributions) pending.push("SHARED_REVIEW");
     const ticket = await tx.deletionCase.create({
+      select: { id: true, status: true },
       data: { accountId: id, status: "PENDING", remaining: pending },
     });
     await tx.user.update({ where: { id, authVersion }, data: {

@@ -187,7 +187,7 @@ export async function revokeWithRecovery(db, actor, circle, member, recipient, g
       where: { id:grant.id, revokedAt:null, memberId:member, recipientId:recipient, grantedAt:grant.grantedAt },
       data: { revokedAt:new Date() },
     });
-    await tx.auditRecovery.create({ data:{
+    await tx.auditRecovery.create({ select:{id:true}, data:{
       requestId: context.getStore()?.id ?? randomUUID(),
       actorRef:alias("user",actor), circleRef:alias("careCircle",circle),
       grantRef:alias("careRecipientAccess",grant.id), memberRef:alias("circleMember",member),

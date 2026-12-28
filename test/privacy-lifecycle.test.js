@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import Fastify from "fastify";
+import privacy from "../src/routes/privacy.js";
 import { requestDeletion } from "../src/lib/deletion.js";
 
 test("deletion request rejects a changed session before writing a case", async () => {
@@ -21,15 +23,52 @@ test("deletion request does not start a second case for an account already pendi
   await assert.rejects(() => requestDeletion(db, "u", 1), /Session changed/);
 });
 
-test("export selection does not include secrets", () => {
-  const exported = {
-    account: { name: "A", email: "a@example.invalid", receipts: [] },
-    memberships: [{ role: "ADMIN", circle: { id: "c", name: "Family" } }],
+test("export route scopes the account, memberships and agreement fields, and requires recent authentication", async t => {
+  const app = Fastify();
+  t.after(() => app.close());
+  let transactions = 0;
+  const owner = "synthetic-current-user";
+  const fixture = {
+    name: "Fixture", email: "member@example.invalid", passwordHash: "sensitive",
+    pushToken: "sensitive", notes: "sensitive", accessToken: "sensitive",
   };
-  const serialized = JSON.stringify(exported);
-  for (const secret of ["passwordHash", "pushToken", "accessToken", "notes"]) {
-    assert.equal(serialized.includes(secret), false);
-  }
+  app.decorate("db", {
+    $transaction: async callback => {
+      transactions++;
+      return callback({
+        user: { findUniqueOrThrow: async ({ where, select }) => {
+          assert.deepEqual(where, { id: owner });
+          assert.deepEqual(Object.keys(select).sort(), [
+            "createdAt", "email", "name", "notifAssignments", "notifDigest", "notifEscalations",
+            "notificationPreview", "phone", "receipts", "timezone",
+          ]);
+          assert.deepEqual(select.receipts.select, { version:true, digest:true, acceptedAt:true, method:true });
+          return Object.fromEntries(Object.entries(fixture).filter(([key]) => select[key]));
+        } },
+        circleMember: { findMany: async ({ where, select }) => {
+          assert.deepEqual(where, { userId: owner });
+          assert.deepEqual(select, { role:true, joinedAt:true, circle:{select:{id:true, name:true}} });
+          return [{ role:"ADMIN", circle:{ id:"c", name:"Family" } }];
+        } },
+      });
+    },
+  });
+  let issuedAt = Math.floor(Date.now() / 1000) - 301;
+  app.addHook("onRequest", async req => {
+    req.userId = owner;
+    req.auth = { issuedAt };
+  });
+  await app.register(privacy);
+  const request = () => app.inject({ method:"POST", url:"/privacy/export", payload:{ accountId:"someone-else" } });
+  assert.equal((await request()).statusCode, 403);
+  assert.equal(transactions, 0);
+  issuedAt = Math.floor(Date.now() / 1000);
+  const reply = await request();
+  assert.equal(reply.statusCode, 200, reply.body);
+  assert.equal(transactions, 1);
+  assert.deepEqual(reply.json().account, { name:fixture.name, email:fixture.email });
+  assert.deepEqual(reply.json().memberships[0].circle, { id:"c", name:"Family" });
+  assert.ok(!reply.body.includes("sensitive"));
 });
 
 test("a deletion request result must not claim the account is already erased", async () => {
@@ -52,6 +91,5 @@ test("a deletion request result must not claim the account is already erased", a
     }),
   };
   const result = await requestDeletion(db, "u", 1);
-  assert.notEqual(result.status, "COMPLETE");
-  assert.ok(result.remaining?.length || result.status === "PENDING" || result.caseId || result.id);
+  assert.deepEqual(result, { receipt: "case-1", status: "PENDING" });
 });

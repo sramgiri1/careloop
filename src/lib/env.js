@@ -1,6 +1,9 @@
+import { isIP } from "node:net";
+
 const REQUIRED_PRODUCTION_ENV = Object.freeze([
   "DATABASE_URL",
   "AUTH_TOKEN_SECRET",
+  "AUDIT_REFERENCE_KEY",
   "PUBLIC_API_BASE_URL",
 ]);
 
@@ -65,7 +68,29 @@ export function validateProductionEnvironment(env = process.env) {
     }
   }
 
+  const maintenance = value(env, "MAINTENANCE_DATABASE_URL");
+  if (!maintenance) {
+    errors.push("MAINTENANCE_DATABASE_URL is required for production maintenance jobs");
+  } else if (maintenance) {
+    const api = parseUrl(databaseUrl);
+    const jobs = parseUrl(maintenance);
+    if (!jobs || !["postgres:", "postgresql:"].includes(jobs.protocol) || !jobs.username ||
+        api?.username === jobs.username || api?.pathname !== jobs.pathname) {
+      errors.push("MAINTENANCE_DATABASE_URL must use a separate role on the application database");
+    } else if (!["localhost", "127.0.0.1", "[::1]"].includes(jobs.hostname)
+        && !["require", "verify-ca", "verify-full"].includes(jobs.searchParams.get("sslmode"))) {
+      errors.push("Remote MAINTENANCE_DATABASE_URL requires SSL");
+    }
+  }
+  const proxies = value(env, "TRUSTED_PROXY_ADDRESSES");
+  if (proxies && proxies.split(",").some(ip => !isIP(ip.trim()))) {
+    errors.push("TRUSTED_PROXY_ADDRESSES must contain comma-separated proxy IP addresses");
+  }
   const authSecret = value(env, "AUTH_TOKEN_SECRET");
+  const auditKey = value(env, "AUDIT_REFERENCE_KEY");
+  if (auditKey && (auditKey.length < 32 || auditKey === authSecret)) {
+    errors.push("AUDIT_REFERENCE_KEY must be independent of AUTH_TOKEN_SECRET and at least 32 characters");
+  }
   if (authSecret && authSecret.length < 32) {
     errors.push("AUTH_TOKEN_SECRET must be at least 32 characters");
   }
@@ -75,10 +100,11 @@ export function validateProductionEnvironment(env = process.env) {
     const parsed = parseUrl(publicApiBaseUrl);
     if (!parsed || parsed.protocol !== "https:") {
       errors.push("PUBLIC_API_BASE_URL must be a valid https URL in production");
-    } else if (["localhost", "127.0.0.1", "::1"].includes(parsed.hostname.toLowerCase())) {
+    } else if (["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname.toLowerCase())) {
       errors.push("PUBLIC_API_BASE_URL must not point to localhost in production");
-    } else if (parsed.pathname !== "/" || parsed.search || parsed.hash) {
-      warnings.push("PUBLIC_API_BASE_URL should be only the API origin, without path, query, or hash");
+    } else if (/(^|\.)(example|invalid|test|localhost)\.?$/i.test(parsed.hostname) ||
+               parsed.username || parsed.password || parsed.pathname !== "/" || parsed.search || parsed.hash) {
+      errors.push("PUBLIC_API_BASE_URL must be a real HTTPS origin without credentials, path, query or fragment");
     }
   }
 

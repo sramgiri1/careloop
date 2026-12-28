@@ -122,6 +122,12 @@ if (process.env.NODE_ENV === "test" && process.env.RUN_PLANNER_DB_TESTS === "1")
     const exported = await call("POST","/privacy/export",{},200);
     assert.equal(exported.account.email,email);
     assert.equal(exported.account.passwordHash,undefined);
+    assert.deepEqual(exported.memberships.map(row => row.circle), [{ id:circleId, name }]);
+    const receipt = await raw.auditEntry.findFirstOrThrow({
+      where: { actorRef:own, action:"POST /privacy/export", outcome:"response" },
+    });
+    assert.deepEqual(receipt.facts, {status:200});
+    assert.equal(receipt.source,"api");
     await call("POST","/privacy/delete-account",{accountId:helper,confirmation:"DELETE"},400);
     const ticket = await call("POST","/privacy/delete-account",{accountId:id,confirmation:"DELETE"},202);
     await call("GET","/users/me",undefined,401);

@@ -70,15 +70,24 @@ jobs:
       - name: Verify application bootstrap
         run: |
           CARELOOP_SKIP_LISTEN=1 node --input-type=module -e "const m=await import('./src/index.js'); await m.app.ready(); const r=await m.app.inject({method:'GET',url:'/health'}); if(r.statusCode!==200) process.exit(1); await m.app.close();"
-      - name: Verify least-privilege roles
-        run: |
-          if PGPASSWORD=test psql -h localhost -U postgres -d planner -tAc "select to_regclass('"AuditEntry"') is not null" | grep -q t; then
-            PGPASSWORD=test psql -h localhost -U postgres -d planner -v ON_ERROR_STOP=1 -f docs/sql/app-role.sql
-            PGPASSWORD=disposable psql -h localhost -U careloop_app -d planner -c 'delete from "AuditEntry";' && exit 1 || echo "app cannot delete audit evidence"
-          else
-            echo "AuditEntry not present in this disposable schema; role script not applied"
-          fi
+      - name: Verify least-privilege roles on the migrated schema
+        run: psql -X "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docs/sql/verify-roles.sql
       - run: npm test
+      - name: Rehearse a restore in an isolated CI database
+        env:
+          PG_SERVICE: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec "$PG_SERVICE" createdb -U postgres planner_restore
+          docker exec "$PG_SERVICE" pg_dump -U postgres -Fc planner | \
+            docker exec -i "$PG_SERVICE" pg_restore -U postgres --exit-on-error -d planner_restore
+          for db in planner planner_restore; do
+            docker exec "$PG_SERVICE" psql -X -U postgres -d "$db" -Atv ON_ERROR_STOP=1 \
+              -c 'SELECT count(*) FROM "AuditEntry"' > "$RUNNER_TEMP/$db.count"
+          done
+          test "$(cat "$RUNNER_TEMP/planner.count")" -gt 0
+          cmp "$RUNNER_TEMP/planner.count" "$RUNNER_TEMP/planner_restore.count"
+          psql -X "${DATABASE_URL%/*}/planner_restore" -v ON_ERROR_STOP=1 -f docs/sql/verify-roles.sql
       - if: always()
         run: npm run check:ios-release-hygiene
   release:

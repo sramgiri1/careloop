@@ -19,8 +19,8 @@ import { startScheduler } from "./scheduler/index.js";
 import { assertProductionEnvironment } from "./lib/env.js";
 
 const app = Fastify({
-  // Trust one reverse-proxy hop so req.ip is the client, not the proxy.
-  trustProxy: 1,
+  // Only accept proxy headers from explicitly configured upstream addresses.
+  trustProxy: process.env.TRUSTED_PROXY_ADDRESSES?.split(",").map(ip => ip.trim()).filter(Boolean) || false,
   logController: new LogController({ disableRequestLogging: true }),
   logger: { serializers: {
     req: req => ({ method: req.method }),
@@ -70,8 +70,16 @@ app.register(handoffs);
 export { app };
 if (process.env.CARELOOP_SKIP_LISTEN !== "1") {
   const port = parseInt(process.env.PORT || "3000");
+  const maintenance = process.env.MAINTENANCE_DATABASE_URL && process.env.DISABLE_SCHEDULER !== "true"
+    ? new PrismaClient({ datasourceUrl: process.env.MAINTENANCE_DATABASE_URL })
+    : null;
+  let jobs;
+  app.addHook("onClose", async () => {
+    jobs?.stop();
+    await maintenance?.$disconnect();
+  });
   await app.listen({ port, host: "0.0.0.0" });
-  startScheduler(db, app.log);
+  jobs = startScheduler(db, app.log, maintenance ?? db);
   console.log(`CareLoop API running on port ${port}`);
 }
 
