@@ -15,7 +15,7 @@ def scan():
         try:
             if client.get(base + "scans", timeout=4).ok:
                 break
-        except requests.ConnectionError:
+        except (requests.ConnectionError, requests.Timeout):
             pass
         time.sleep(2)
     else:

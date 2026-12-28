@@ -1277,6 +1277,7 @@ describe("auth routes", () => {
       headers,
     });
     assert.equal(revoked.statusCode, 401);
+    assert.equal(revoked.headers["cache-control"], "no-store");
     assert.equal(revoked.json().error, "Access token has been revoked");
     await app.close();
   });
@@ -1289,6 +1290,8 @@ describe("auth routes", () => {
     });
     assert.equal(res.statusCode, 302);
     assert.match(res.headers.location, /^https:\/\/accounts\.google\.com\/o\/oauth2\/v2\/auth\?/);
+    assert.equal(res.headers["cache-control"], "no-store");
+    assert.equal(res.headers["referrer-policy"], "no-referrer");
     assert.match(res.headers.location, /client_id=google-client/);
     assert.match(res.headers.location, /redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fauth%2Foauth%2Fgoogle%2Fcallback/);
     await app.close();

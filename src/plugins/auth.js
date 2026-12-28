@@ -14,6 +14,9 @@ export default fp(async function auth(app) {
   app.decorateRequest("userId", null);
 
   app.addHook("onRequest", async (req, reply) => {
+    // Include redirects and public authentication responses as well as care data.
+    reply.header("Cache-Control", "no-store");
+    reply.header("Referrer-Policy", "no-referrer");
     if (req.routeOptions?.config?.public) return;
     const authorization = req.headers.authorization;
     if (!authorization?.startsWith("Bearer ")) {
