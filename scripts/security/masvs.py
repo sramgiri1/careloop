@@ -40,18 +40,25 @@ def review():
         if config.get("get-task-allow"):
             raise ValueError("Debugger entitlement in committed settings")
     project = Path("ios/CareLoop.xcodeproj/project.pbxproj").read_text()
+    configurations = {}
     for block in project.split("isa = XCBuildConfiguration;")[1:]:
-        settings = block.split("};", 1)[0]
-        if "CARELOOP_API_BASE_URL =" in settings:
-            plist = "Debug-Info.plist" if 'CARELOOP_API_BASE_URL = "http://127.0.0.1:3000";' in settings else "Info.plist"
-            if f"INFOPLIST_FILE = CareLoop/Resources/{plist};" not in settings:
-                raise ValueError("API setting and app plist mismatch")
-    origins = re.findall(r'CARELOOP_API_BASE_URL = "([^"]+)";', project)
-    releases = [urlsplit(u) for u in origins if u != "http://127.0.0.1:3000"]
-    ready = bool(releases) and all(u.scheme == "https" and u.hostname and
-                                   not u.hostname.endswith(".example") and
-                                   u.hostname not in {"localhost", "127.0.0.1", "::1"}
-                                   for u in releases)
+        settings, _, tail = block.partition("};")
+        if "PRODUCT_BUNDLE_IDENTIFIER = com.careloop.ios;" not in settings:
+            continue
+        name = re.search(r"name = (Debug|Release);", tail)
+        origin = re.search(r'CARELOOP_API_BASE_URL = "([^"]+)";', settings)
+        if not name or not origin or name[1] in configurations:
+            raise ValueError("Missing or ambiguous API configuration")
+        plist = "Debug-Info.plist" if name[1] == "Debug" else "Info.plist"
+        if f"INFOPLIST_FILE = CareLoop/Resources/{plist};" not in settings.replace('"', ''):
+            raise ValueError("API setting and app plist mismatch")
+        configurations[name[1]] = origin[1]
+    if configurations.get("Debug") != "http://127.0.0.1:3000" or "Release" not in configurations:
+        raise ValueError("Check Debug loopback and Release settings")
+    release_url = urlsplit(configurations["Release"])
+    host = release_url.hostname
+    ready = bool(release_url.scheme == "https" and host and not host.endswith(".example")
+                 and host not in {"localhost", "127.0.0.1", "::1"})
     print("Release API setting: " + ("review deployment separately" if ready else "HOLD"))
     print("endpoint=" + ("review" if ready else "hold"))
 
