@@ -5123,6 +5123,18 @@ describe("POST /circles/:circleId/tasks — Reminder creation", () => {
     assert.equal(res.json().error, "assigneeId is required");
   });
 
+  test("task transaction failures never disclose database details", async t => {
+    const original = app.db.$transaction;
+    t.after(() => { app.db.$transaction = original; });
+    app.db.$transaction = async () => { throw new Error("private database details"); };
+    const res = await app.inject({
+      method:"POST", url:"/circles/c1/tasks", headers:HDR,
+      body:JSON.stringify({ title:"Synthetic task", creatorId:"u1", recipientId:"cr1", assigneeId:"u1" }),
+    });
+    assert.equal(res.statusCode, 500);
+    assert.deepEqual(res.json(), { error:"Task operation unavailable" });
+  });
+
   test("returns 400 when the care receiver has not accepted or been proxy-activated", async () => {
     const inactiveDb = buildDb({
       users: [{ id: "u1", name: "Alice", email: "a@t.com", pushToken: null }],

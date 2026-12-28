@@ -55,8 +55,10 @@ function nextSeriesScope(raw) {
     : "THIS_OCCURRENCE";
 }
 
+class TaskInputError extends Error {}
+
 function createHttpError(message, statusCode = 400) {
-  const error = new Error(message);
+  const error = new TaskInputError(message);
   error.statusCode = statusCode;
   return error;
 }
@@ -261,7 +263,7 @@ export default async function tasks(app) {
       const recipient = await tx.careRecipient.findFirst({
         where: { id: requestedRecipientId, circleId },
       });
-      if (!recipient) throw new Error("recipientId must belong to this circle");
+      if (!recipient) throw createHttpError("recipientId must belong to this circle");
       return recipient.id;
     }
 
@@ -293,9 +295,9 @@ export default async function tasks(app) {
       where: { id: recipientId, circleId },
       include: { entitlement: true },
     });
-    if (!recipient) throw new Error("recipientId must belong to this circle");
+    if (!recipient) throw createHttpError("recipientId must belong to this circle");
     if (!canCreateTasksForReceiver(recipient)) {
-      throw new Error("Care receiver must accept or be proxy-activated before tasks can be created");
+      throw createHttpError("Care receiver must accept or be proxy-activated before tasks can be created");
     }
     return recipient;
   }
@@ -363,7 +365,7 @@ export default async function tasks(app) {
           authenticatedUserId,
         );
         const resolvedRecipientId = await resolveRecipientId(tx, req.params.circleId, recipientId, assigneeId);
-        if (!resolvedRecipientId) throw new Error("recipientId is required");
+        if (!resolvedRecipientId) throw createHttpError("recipientId is required");
         const receiverBase = await assertTaskableRecipient(tx, req.params.circleId, resolvedRecipientId);
         const receiver = assignmentContext.recipients.find((recipient) => recipient.id === resolvedRecipientId)
           ?? {
@@ -432,7 +434,8 @@ export default async function tasks(app) {
       }, ...(planned ? [{isolationLevel:"Serializable"}] : []));
     } catch (error) {
       if (planned && !error.statusCode) return reply.code(409).send({error:"Refresh and review this task again."});
-      return reply.code(error.statusCode ?? 400).send({ error: error.message });
+      if (!(error instanceof TaskInputError)) return reply.code(500).send({ error: "Task operation unavailable" });
+      return reply.code(error.statusCode).send({ error: error.message });
     }
     if (mode === "preview") return reply.send(task);
 
@@ -598,7 +601,7 @@ export default async function tasks(app) {
 
         if (recipientId !== undefined) {
           const resolvedRecipientId = await resolveRecipientId(tx, req.params.circleId, recipientId);
-          if (!resolvedRecipientId) throw new Error("recipientId is required");
+          if (!resolvedRecipientId) throw createHttpError("recipientId is required");
           const receiverBase = await assertTaskableRecipient(tx, req.params.circleId, resolvedRecipientId);
           const receiver = assignmentContext.recipients.find((recipient) => recipient.id === resolvedRecipientId)
             ?? {
@@ -713,7 +716,8 @@ export default async function tasks(app) {
         return decorateTaskForMember(nextTask, member, assignmentContext);
       });
     } catch (error) {
-      return reply.code(error.statusCode ?? 400).send({ error: error.message });
+      if (!(error instanceof TaskInputError)) return reply.code(500).send({ error: "Task operation unavailable" });
+      return reply.code(error.statusCode).send({ error: error.message });
     }
 
     if (status === "DONE" && task.status !== "DONE") {
