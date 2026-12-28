@@ -114,6 +114,7 @@ model Invitation {
 
   @@index([circleId, status, createdAt])
   @@index([email, status, createdAt])
+  @@index([status, expiresAt])
   @@index([recipientId])
 }
 

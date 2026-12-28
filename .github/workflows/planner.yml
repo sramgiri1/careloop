@@ -74,6 +74,13 @@ jobs:
       - name: Verify application bootstrap
         run: |
           CARELOOP_SKIP_LISTEN=1 node --input-type=module -e "const m=await import('./src/index.js'); await m.app.ready(); const r=await m.app.inject({method:'GET',url:'/health'}); if(r.statusCode!==200) process.exit(1); await m.app.close();"
+      - name: Check the entire migration history against an empty database
+        run: |
+          psql -X "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE planner_empty'
+          export DATABASE_URL="${DATABASE_URL%/*}/planner_empty"
+          npx --no-install prisma migrate deploy
+          npx --no-install prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --exit-code
+          psql -X "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docs/sql/verify-roles.sql
       - name: Verify least-privilege roles on the migrated schema
         run: psql -X "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docs/sql/verify-roles.sql
       - run: npm test
