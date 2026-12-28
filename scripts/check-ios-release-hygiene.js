@@ -42,6 +42,8 @@ check(source.app.includes("#if DEBUG\n        if ProcessInfo.processInfo.argumen
 check(source.app.includes("if let launchSession = DemoLaunchSession.current"), "CareLoopApp must keep demo launch session path explicit");
 check(source.app.includes("#endif\n        _appState = StateObject(wrappedValue: AppState())"), "CareLoopApp must fall back to production AppState outside DEBUG");
 check(source.paywall.includes("#if DEBUG\n        ProcessInfo.processInfo.arguments.contains(\"-careloop-ui-simulate-premium-sync\")"), "Paywall simulated premium sync must be DEBUG-gated");
+check(!source.infoPlist.includes("<key>NSAppTransportSecurity</key>"), "Release must use default ATS protections");
+check(!source.pbxproj.includes("Info.plist in Resources"), "Build plists must not be copied into Resources");
 check(!source.infoPlist.includes("<key>API_KEY</key>"), "Info.plist must not ship a shared API_KEY; app traffic must use per-user bearer tokens");
 check(source.infoPlist.includes("<string>$(CARELOOP_API_BASE_URL)</string>"), "Info.plist API_BASE_URL must come from CARELOOP_API_BASE_URL build settings");
 check(!source.infoPlist.includes("http://localhost:3000"), "Info.plist must not hardcode localhost API_BASE_URL");
@@ -76,7 +78,7 @@ function findLatestReleaseAppPath() {
 }
 
 function scanReleaseApp(appPath) {
-  const forbiddenNames = [/\.storekit$/i, /seed-demo/i, /demo-showcase/i, /fixture/i];
+  const forbiddenNames = [/Debug-Info\.plist$/i, /\.storekit$/i, /seed-demo/i, /demo-showcase/i, /fixture/i];
   const forbiddenStrings = [
     "API_KEY",
     "http://localhost:3000",
@@ -107,6 +109,9 @@ function scanReleaseApp(appPath) {
     const size = fs.statSync(file).size;
     if (size > 75 * 1024 * 1024) continue;
     const text = fs.readFileSync(file).toString("latin1");
+    if (path.basename(file) === "Info.plist" && text.includes("NSAppTransportSecurity")) {
+      failures.push(`Unexpected Release ATS configuration in ${relative}`);
+    }
     for (const forbidden of forbiddenStrings) {
       if (text.includes(forbidden)) {
         failures.push(`Release app artifact contains forbidden demo/test string "${forbidden}" in ${relative}`);

@@ -19,7 +19,10 @@ targets:
     type: application
     platform: iOS
     sources:
-      - CareLoop
+      - path: CareLoop
+        excludes:
+          - Resources/Info.plist
+          - Resources/Debug-Info.plist
       - Shared
     dependencies:
       - target: PlannerWidgets
@@ -27,14 +30,15 @@ targets:
     settings:
       base:
         CODE_SIGN_ENTITLEMENTS: CareLoop/CareLoop.entitlements
-        INFOPLIST_FILE: CareLoop/Resources/Info.plist
         PRODUCT_BUNDLE_IDENTIFIER: com.careloop.ios
         SUPPORTS_MACCATALYST: NO
       configs:
         Debug:
+          INFOPLIST_FILE: CareLoop/Resources/Debug-Info.plist
           CARELOOP_APS_ENVIRONMENT: development
           CARELOOP_API_BASE_URL: http://127.0.0.1:3000
         Release:
+          INFOPLIST_FILE: CareLoop/Resources/Info.plist
           CARELOOP_APS_ENVIRONMENT: production
           CARELOOP_API_BASE_URL: https://api.careloop.example
 
