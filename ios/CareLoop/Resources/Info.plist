@@ -50,10 +50,5 @@
     <string>$(CARELOOP_API_BASE_URL)</string>
     <key>AUTH_CALLBACK_SCHEME</key>
     <string>careloop</string>
-    <key>NSAppTransportSecurity</key>
-    <dict>
-        <key>NSAllowsLocalNetworking</key>
-        <true/>
-    </dict>
 </dict>
 </plist>

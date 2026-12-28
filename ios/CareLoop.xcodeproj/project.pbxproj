@@ -770,7 +770,7 @@
 				CARELOOP_APS_ENVIRONMENT = development;
 				CODE_SIGN_ENTITLEMENTS = CareLoop/CareLoop.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				INFOPLIST_FILE = CareLoop/Resources/Info.plist;
+				INFOPLIST_FILE = CareLoop/Resources/Debug-Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
