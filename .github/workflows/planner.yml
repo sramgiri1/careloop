@@ -116,7 +116,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        viewport: [compact, standard]
+        viewport: [compact, standard, large, ipad]
     steps:
       - uses: actions/checkout@v4
         with:

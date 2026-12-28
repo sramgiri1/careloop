@@ -78,7 +78,7 @@ if (process.env.CARELOOP_SKIP_LISTEN !== "1") {
     jobs?.stop();
     await maintenance?.$disconnect();
   });
-  await app.listen({ port, host: "0.0.0.0" });
+  await app.listen({ port, host: process.env.NODE_ENV === "test" ? "127.0.0.1" : "0.0.0.0" });
   jobs = startScheduler(db, app.log, maintenance ?? db);
   console.log(`CareLoop API running on port ${port}`);
 }
