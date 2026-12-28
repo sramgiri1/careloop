@@ -72,6 +72,12 @@ export async function resolveTarget(db, receipt, target, operator, evidence, ret
         { receiverUserId: id }, { proxyAuthorizedById: id }, { consentAttestedById: id },
       ] } })) throw new Error("Resolve receiver authority first");
       if (await tx.task.count({ where: { creatorId: id } })) throw new Error("Resolve authored tasks first");
+      // Removing a membership cascades to appointments the member created.
+      const appointment = await tx.careEvent.findFirst({
+        where: { creatorMemberId: { in: memberships.map(member => member.id) } },
+        select: { creatorMemberId: true },
+      });
+      if (appointment) throw new Error("Resolve authored appointments before erasure");
       await tx.taskComment.deleteMany({ where: { authorId: id } });
       await tx.event.deleteMany({ where: { actorId: id } });
       await tx.invitation.deleteMany({ where: { email: user.email } });

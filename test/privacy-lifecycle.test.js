@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import Fastify from "fastify";
 import privacy from "../src/routes/privacy.js";
-import { requestDeletion } from "../src/lib/deletion.js";
+import { requestDeletion, resolveTarget } from "../src/lib/deletion.js";
 
 test("deletion request rejects a changed session before writing a case", async () => {
   let writes = 0;
@@ -92,4 +92,21 @@ test("a deletion request result must not claim the account is already erased", a
   };
   const result = await requestDeletion(db, "u", 1);
   assert.deepEqual(result, { receipt: "case-1", status: "PENDING" });
+});
+
+test("database erasure blocks cascading loss of authored appointments after shared review", async () => {
+  const tx = {
+    deletionCase: { findUniqueOrThrow: async () => ({ accountId:"u", status:"PENDING", remaining:["DATABASE","RESPONSE"] }) },
+    user: { findUniqueOrThrow: async () => ({ deletionRequestedAt:new Date() }) },
+    circleMember: { findMany: async ({where}) => where.circleId
+      ? [{ role:"ADMIN" }] : [{ id:"member", role:"MEMBER", circleId:"circle" }] },
+    careRecipient: { count: async () => 0 },
+    task: { count: async () => 0 },
+    careEvent: { findFirst: async query => {
+      assert.deepEqual(query, { where:{ creatorMemberId:{ in:["member"] } }, select:{ creatorMemberId:true } });
+      return { creatorMemberId:"member" };
+    } },
+  };
+  await assert.rejects(resolveTarget({ $transaction: fn => fn(tx) }, "case", "DATABASE", "operator", "evidence"),
+    /Resolve authored appointments/);
 });

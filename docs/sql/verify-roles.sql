@@ -67,6 +67,11 @@ RESET ROLE;
 SET LOCAL ROLE careloop_operator;
 DO $$
 BEGIN
+  IF NOT has_column_privilege(current_user, '"CareEvent"', 'creatorMemberId', 'SELECT')
+     OR has_column_privilege(current_user, '"CareEvent"', 'title', 'SELECT')
+     OR has_table_privilege(current_user, '"CareEvent"', 'DELETE,TRUNCATE') THEN
+    RAISE EXCEPTION 'operator appointment ownership check is not narrowly scoped';
+  END IF;
   IF has_column_privilege(current_user, '"Task"', 'title', 'UPDATE')
      OR has_table_privilege(current_user, '"Task"', 'DELETE,TRUNCATE') THEN
     RAISE EXCEPTION 'operator could rewrite or delete tasks';
