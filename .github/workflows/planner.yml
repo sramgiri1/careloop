@@ -1,7 +1,7 @@
 name: Integrated planner
 on:
   push:
-    branches: [codex/integrated-planner, work/careloop-e, work/careloop-a, work/careloop-b, work/careloop-c, work/careloop-d]
+    branches: [main, codex/integrated-planner, work/careloop-e, work/careloop-a, work/careloop-b, work/careloop-c, work/careloop-d]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   ios:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -26,7 +26,7 @@ jobs:
           CARELOOP_SKIP_LISTEN=1 node --input-type=module -e "const m=await import('./src/index.js'); await m.app.ready(); const r=await m.app.inject({method:'GET',url:'/health'}); if(r.statusCode!==200) process.exit(1); await m.app.close();"
       - name: Prepare local PostgreSQL binaries
         run: |
-          if ! command -v initdb && ! ls /opt/homebrew/opt/postgresql@*/bin/initdb >/dev/null 2>&1; then
+          if [[ ! -x "$(brew --prefix)/opt/postgresql@16/bin/initdb" ]]; then
             HOMEBREW_NO_AUTO_UPDATE=1 brew install postgresql@16
           fi
       - run: bash scripts/planner-regression.sh
@@ -66,7 +66,8 @@ jobs:
           npx prisma generate
           git show 4348de27f86e80dabdcac1cfaa70240d0f1e9358:prisma/schema.prisma > baseline.prisma
           npx prisma db push --schema baseline.prisma --skip-generate
-          for migration in prisma/migrations/202612*planner*/migration.sql; do
+          for migration in prisma/migrations/*/migration.sql; do
+            [[ "$migration" > "prisma/migrations/20260528020000_add_terms_acceptance_to_user/migration.sql" ]] || continue
             npx prisma db execute --file "$migration" --schema prisma/schema.prisma
           done
           npx prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --exit-code
@@ -95,7 +96,7 @@ jobs:
       - if: always()
         run: npm run check:ios-release-hygiene
   release:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -110,7 +111,7 @@ jobs:
           test -d "$CARELOOP_RELEASE_APP_PATH"
           npm run check:ios-release-artifact
   visual:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 30
     strategy:
       fail-fast: false
