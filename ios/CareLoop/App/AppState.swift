@@ -1,5 +1,6 @@
 import SwiftUI
 import Combine
+import UserNotifications
 
 extension Notification.Name {
     static let careLoopPushTokenRegistered = Notification.Name("CareLoopPushTokenRegistered")
@@ -13,10 +14,12 @@ final class AppState: ObservableObject {
         static let circle = "careloop.circleId"
     }
 
+    @Published var deletionNotice: String?
     @Published var currentUser: CareUser?
     @Published var activeCircle: CareCircle?
     @Published var pendingTaskId: String?
     @Published var pendingTaskCircleId: String?
+    @Published var plannerDestination: PlannerDestination?
     @Published var shouldPromptNewTask = false
 
     var uiTestInvitations: [GroupInvitation] = []
@@ -149,6 +152,7 @@ final class AppState: ObservableObject {
     }
 
     func clearActiveCircleSelection() {
+        plannerDestination = nil
         let rememberedCircleId = activeCircle?.id ?? storedCircleId
         activeCircle = nil
         shouldPromptNewTask = false
@@ -156,6 +160,9 @@ final class AppState: ObservableObject {
     }
 
     func signOut() {
+        PlannerLinkInbox.shared.pending = nil
+        plannerDestination = nil
+        consumePendingTask()
         APIClient.shared.revokeCurrentAccessTokenForSignOut()
         currentUser  = nil
         activeCircle = nil
@@ -164,6 +171,9 @@ final class AppState: ObservableObject {
     }
 
     static func resetPersistedSession() {
+        PlannerActions.clear()
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         APIClient.shared.clearAccessToken()
         UserDefaults.standard.removeObject(forKey: SessionKeys.user)
         UserDefaults.standard.removeObject(forKey: SessionKeys.circle)
@@ -223,6 +233,9 @@ final class AppState: ObservableObject {
     }
 
     private func persistSession(userId: String?, circleId: String?) {
+        if storedCircleId != circleId || UserDefaults.standard.string(forKey: SessionKeys.user) != userId {
+            PlannerActions.clear()
+        }
         if let userId {
             UserDefaults.standard.set(userId, forKey: SessionKeys.user)
         } else {
@@ -285,10 +298,85 @@ final class AppState: ObservableObject {
         guard let token = pendingPushToken,
               let userId = currentUser?.id else { return }
         do {
-            currentUser = try await APIClient.shared.updatePushToken(userId: userId, pushToken: token)
+            let updated = try await APIClient.shared.updatePushToken(userId: userId, pushToken: token)
+            guard currentUser?.id == userId else { return }
+            currentUser?.pushToken = updated.pushToken
+            currentUser?.notificationPreview = updated.notificationPreview
             pendingPushToken = nil
         } catch {
             // Keep the token cached; the next session restore or sign-in will retry.
         }
+    }
+}
+
+// Route data is deliberately ephemeral. Shortcut titles never identify a circle or a person.
+enum PlannerLink: Equatable {
+    case today, plan, week, newTask, appointment, call
+    case task(circle: String, id: String)
+
+    init?(url: URL) {
+        guard url.scheme?.lowercased() == "careloop",
+              url.user == nil, url.password == nil, url.port == nil,
+              url.query == nil, url.fragment == nil else { return nil }
+        let path = url.pathComponents.filter { $0 != "/" }
+        if url.host == "task" {
+            let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
+            guard path.count == 2, path.allSatisfy({
+                (1...128).contains($0.count) && $0.unicodeScalars.allSatisfy(allowed.contains)
+            }) else { return nil }
+            self = .task(circle: path[0], id: path[1])
+            return
+        }
+        guard path.isEmpty else { return nil }
+        switch url.host {
+        case "today": self = .today
+        case "plan": self = .plan
+        case "week": self = .week
+        case "new-task": self = .newTask
+        case "appointment": self = .appointment
+        case "call": self = .call
+        default: return nil
+        }
+    }
+
+    func allowed(for role: MemberRole) -> Bool {
+        switch self {
+        case .today, .plan, .task: return true
+        case .week, .newTask, .appointment, .call: return role != .recipient
+        }
+    }
+}
+
+struct PlannerDestination: Identifiable {
+    let id = UUID()
+    let user: String
+    let circle: String
+    let link: PlannerLink
+}
+
+extension AppState {
+    func openPlannerLink(_ link: PlannerLink) async {
+        guard let user = currentUser, plannerDestination == nil else { return }
+        let requested: String?
+        if case let .task(circle, _) = link { requested = circle }
+        else { requested = activeCircle?.id ?? rememberedCircleId }
+        guard let id = requested else { return }
+        if activeCircle == nil {
+            guard user.memberships?.contains(where: { $0.circleId == id }) == true,
+                  let fetched = try? await APIClient.shared.fetchCircle(id: id),
+                  !Task.isCancelled, activeCircle == nil, currentUser?.id == user.id,
+                  fetched.id == id, fetched.members?.contains(where: { $0.userId == user.id }) == true
+            else { return }
+            attachCircle(fetched)
+        }
+        guard !Task.isCancelled, let circle = activeCircle, circle.id == id,
+              let role = circle.members?.first(where: { $0.userId == user.id })?.role,
+              link.allowed(for: role) else { return }
+        if case let .task(_, taskID) = link {
+            pendingTaskCircleId = id
+            pendingTaskId = taskID
+            return
+        }
+        plannerDestination = PlannerDestination(user: user.id, circle: id, link: link)
     }
 }

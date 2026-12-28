@@ -18,7 +18,8 @@ import {
   verifyOAuthState,
   verifyPassword,
 } from "../lib/auth.js";
-import { termsAcceptanceFromPayload } from "../lib/legal.js";
+import { auditPrincipal } from "../lib/audit.js";
+import { registerAccount, termsAcceptanceFromPayload } from "../lib/legal.js";
 
 async function fetchUserWithMemberships(db, id) {
   const user = await db.user.findUnique({
@@ -28,7 +29,7 @@ async function fetchUserWithMemberships(db, id) {
       identities: true,
     },
   });
-  if (!user) return sanitizeUser(user);
+  if (!user || user.deletionRequestedAt) throw Object.assign(new Error("Account unavailable"), { statusCode: 403 });
   const pendingInvites = await db.invitation.findMany({
     where: {
       email: user.email,
@@ -44,6 +45,7 @@ async function fetchUserWithMemberships(db, id) {
 }
 
 async function authResponse(db, method, userId) {
+  auditPrincipal(userId);
   const user = await fetchUserWithMemberships(db, userId);
   return {
     method,
@@ -151,15 +153,13 @@ export default async function authRoutes(app) {
     }
 
     try {
-      const user = await db.user.create({
-        data: {
+      const user = await registerAccount(db, {
           email: normalizedEmail,
           name: name.trim(),
           phone: phone?.trim() || null,
           passwordHash: hashPassword(password),
           ...termsAcceptance,
-        },
-      });
+      }, "PASSWORD");
       return reply.code(201).send(await authResponse(db, "PASSWORD", user.id));
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
@@ -239,17 +239,18 @@ export default async function authRoutes(app) {
         if (!termsAcceptance) {
           return reply.code(400).send({ error: "Terms and conditions must be accepted before creating an account" });
         }
-        const created = await db.user.create({
-          data: {
+        const created = await registerAccount(db, {
             email: resolved.email,
             name: resolved.name || resolved.email.split("@")[0],
             ...termsAcceptance,
-          },
-        });
+        }, normalizedProvider);
         userId = created.id;
       }
     }
 
+    auditPrincipal(userId);
+    const account = await db.user.findUnique({ where: { id: userId } });
+    if (!account || account.deletionRequestedAt) return reply.code(403).send({ error: "Account unavailable" });
     await db.authIdentity.upsert({
       where: {
         provider_providerUserId: {
@@ -277,7 +278,7 @@ export default async function authRoutes(app) {
   app.post("/auth/logout", async (req, reply) => {
     await db.user.update({
       where: { id: req.userId },
-      data: { authVersion: { increment: 1 } },
+      data: { pushToken: null, notificationPreview: "private", authVersion: { increment: 1 } },
     });
     return reply.send({ loggedOut: true });
   });
@@ -288,7 +289,7 @@ export default async function authRoutes(app) {
     if (!normalizedEmail) return reply.code(400).send({ error: "email is required" });
 
     const user = await db.user.findUnique({ where: { email: normalizedEmail } });
-    if (!user) {
+    if (!user || user.deletionRequestedAt) {
       return reply.send({ sent: true, expiresInMinutes: passwordResetMinutes() });
     }
 
@@ -330,7 +331,7 @@ export default async function authRoutes(app) {
     }
 
     const user = await db.user.findUnique({ where: { email: normalizedEmail } });
-    if (!user) return reply.code(404).send({ error: "Account not found" });
+    if (!user || user.deletionRequestedAt) return reply.code(404).send({ error: "Account not found" });
 
     const reset = await db.passwordResetCode.findFirst({
       where: {
@@ -356,7 +357,7 @@ export default async function authRoutes(app) {
     }
 
     const user = await db.user.findUnique({ where: { email: normalizedEmail } });
-    if (!user) return reply.code(404).send({ error: "Account not found" });
+    if (!user || user.deletionRequestedAt) return reply.code(404).send({ error: "Account not found" });
 
     const reset = await db.passwordResetCode.findFirst({
       where: {
@@ -371,6 +372,7 @@ export default async function authRoutes(app) {
       return reply.code(401).send({ error: "Invalid or expired code" });
     }
 
+    auditPrincipal(user.id);
     await db.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: user.id },

@@ -1,3 +1,4 @@
+import { plannerAudience } from '../lib/planner.js';
 import { randomUUID } from "node:crypto";
 import { assertRequestMember, logEvent, requireAuthenticatedUser } from "../lib/roles.js";
 import { deliverTaskNotification } from "../lib/push.js";
@@ -306,10 +307,19 @@ export default async function tasks(app) {
   }
 
   // POST /circles/:circleId/tasks
-  app.post("/circles/:circleId/tasks", async (req, reply) => {
+  app.post("/circles/:circleId/tasks", (req, reply) => create(req, reply, "legacy"));
+  app.post("/circles/:circleId/planner/preview", (req, reply) => create(req, reply, "preview"));
+  app.post("/circles/:circleId/planner/confirm", (req, reply) => create(req, reply, "confirm"));
+  async function create(req, reply, mode) {
+    const planned = mode !== "legacy";
+    const {command, revision} = req.body ?? {};
+    if (planned && (typeof req.body?.recipientId !== "string" || !req.body.recipientId.trim()
+        || typeof command !== "string" || !/^[0-9a-f-]{36}$/i.test(command))) {
+      return reply.code(400).send({error: "Choose a care receiver and start a fresh review"});
+    }
     const { title, notes, dueAt, priority, creatorId, assigneeId, recurrence, recipientId } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
+    if (!authenticatedUserId) return reply;
     if (!title)
       return reply.code(400).send({ error: "title is required" });
     if (creatorId && creatorId !== authenticatedUserId) {
@@ -321,7 +331,7 @@ export default async function tasks(app) {
       return reply.code(400).send({ error: "notes exceeds 1000 characters" });
 
     const member = await assertRequestMember(db, req.params.circleId, req, reply);
-    if (!member) return;
+    if (!member) return reply;
 
     const dueDate = parseOptionalDate(dueAt, "dueAt");
     let normalizedRecurrence;
@@ -340,6 +350,11 @@ export default async function tasks(app) {
     let task;
     try {
       task = await db.$transaction(async (tx) => {
+        if (planned) {
+          const current = await tx.circleMember.findUnique({ where: {id: member.id} });
+          if (!current || current.role !== member.role || current.circleId !== member.circleId ||
+              current.userId !== authenticatedUserId) throw createHttpError("Access changed",403);
+        }
         const assignmentContext = await assignmentContextForMember(
           tx,
           req.params.circleId,
@@ -365,7 +380,23 @@ export default async function tasks(app) {
         assertRecurringFeatureAccess(receiver, normalizedRecurrence);
         assertAssigneeAllowed(assigneeId, receiver);
 
+        const plannerCommand = planned ? authenticatedUserId + "/" + command : null;
+        if (planned) {
+          const circleMembers = await tx.circleMember.findMany({
+            where:{circleId:member.circleId}, include:{user:{select:{name:true}}}
+          });
+          const review = plannerAudience({ member, receiver, circleMembers,
+            activeRecipientAccesses: assignmentContext.activeRecipientAccesses,
+            input: { command, title, notes, dueDate, priority, normalizedRecurrence, assigneeId } });
+          if (!review) throw createHttpError("This assignee cannot see this task",403);
+          if (mode === "preview") return review;
+          if (revision !== review.revision) throw createHttpError("Review the changed audience or task again",409);
+          if (await tx.task.findUnique({where:{plannerCommand}})) {
+            throw createHttpError("Already submitted. Check the task board.",409);
+          }
+        }
         const createdTask = await createTaskRecord(tx, {
+          ...(planned ? {plannerCommand} : {}),
           title,
           notes: notes ?? null,
           priority: priority ?? "NORMAL",
@@ -393,14 +424,16 @@ export default async function tasks(app) {
         }
 
         await tx.event.create({
-          data: { type: "TASK_CREATED", circleId: req.params.circleId, actorId: authenticatedUserId, payload: { taskId: createdTask.id, title } },
+          data: { type: "TASK_CREATED", circleId: req.params.circleId, actorId: authenticatedUserId, payload: { taskId: createdTask.id } },
         });
 
         return decorateTaskForMember(createdTask, member, assignmentContext);
-      });
+      }, ...(planned ? [{isolationLevel:"Serializable"}] : []));
     } catch (error) {
+      if (planned && !error.statusCode) return reply.code(409).send({error:"Refresh and review this task again."});
       return reply.code(error.statusCode ?? 400).send({ error: error.message });
     }
+    if (mode === "preview") return reply.send(task);
 
     if (task.assigneeId) {
       const assigneeMember = await db.circleMember.findUnique({
@@ -412,12 +445,29 @@ export default async function tasks(app) {
     }
 
     return reply.code(201).send(task);
+  }
+
+  app.get("/circles/:circleId/briefing/:receiverId", async (req, reply) => {
+    reply.header("Cache-Control","private, no-store");
+    const {circleId, receiverId} = req.params;
+    const member = await assertRequestMember(db, circleId, req, reply);
+    if (!member) return reply;
+    const asOf = new Date();
+    const ctx = await accessContextForMember(circleId, member);
+    const receiver = ctx.recipients.find(r => r.id === receiverId);
+    if (!receiver || !canCreateTaskWithAccess({member, receiver, accessContext:ctx}))
+      return reply.code(403).send({error:"Receiver access required"});
+    const tasks = filterVisibleTasks(await db.task.findMany({
+      where:{circleId, recipientId:receiverId,archivedAt:null}, include:taskInclude,orderBy:taskListOrder
+    }),{member,userId:member.userId,accessContext:ctx});
+    return {asOf, userID:member.userId, tasks:tasks.map(t=>decorateTaskForMember(t,member,ctx)),
+      changes:tasks.map(t=>({id:t.id, at:t.updatedAt}))};
   });
 
   // GET /circles/:circleId/tasks
   app.get("/circles/:circleId/tasks", async (req, reply) => {
     const member = await assertRequestMember(db, req.params.circleId, req, reply);
-    if (!member) return;
+    if (!member) return reply;
     const pagination = parseCursorPagination(req.query);
     const accessContext = await accessContextForMember(req.params.circleId, member);
     const where = visibleTaskWhere(req.params.circleId, member, accessContext);
@@ -441,7 +491,7 @@ export default async function tasks(app) {
   app.patch("/circles/:circleId/tasks/:taskId", async (req, reply) => {
     const { userId, status, title, notes, dueAt, priority, assigneeId, recipientId } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
+    if (!authenticatedUserId) return reply;
     if (userId && userId !== authenticatedUserId) {
       return reply.code(403).send({ error: "userId must match the authenticated user" });
     }
@@ -449,7 +499,7 @@ export default async function tasks(app) {
     const seriesScope = nextSeriesScope(req.body?.seriesScope);
 
     const member = await assertRequestMember(db, req.params.circleId, req, reply);
-    if (!member) return;
+    if (!member) return reply;
 
     const { task, accessContext } = await findVisibleTask(req.params.circleId, req.params.taskId, member);
     if (!task) return reply.code(404).send({ error: "Task not found" });
@@ -725,13 +775,13 @@ export default async function tasks(app) {
   app.delete("/circles/:circleId/tasks/:taskId", async (req, reply) => {
     const { userId } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
+    if (!authenticatedUserId) return reply;
     if (userId && userId !== authenticatedUserId) {
       return reply.code(403).send({ error: "userId must match the authenticated user" });
     }
 
     const member = await assertRequestMember(db, req.params.circleId, req, reply);
-    if (!member) return;
+    if (!member) return reply;
 
     const { task } = await findVisibleTask(req.params.circleId, req.params.taskId, member, undefined);
     if (!task) return reply.code(404).send({ error: "Task not found" });
@@ -752,14 +802,14 @@ export default async function tasks(app) {
   // POST /circles/:circleId/tasks/:taskId/reminder/snooze — assigned user, creator, or admin
   app.post("/circles/:circleId/tasks/:taskId/reminder/snooze", async (req, reply) => {
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
+    if (!authenticatedUserId) return reply;
     const minutes = Number(req.body?.minutes ?? 15);
     if (!SNOOZE_OPTIONS_MINUTES.has(minutes)) {
       return reply.code(400).send({ error: "minutes must be one of 15, 60, or 1440" });
     }
 
     const member = await assertRequestMember(db, req.params.circleId, req, reply);
-    if (!member) return;
+    if (!member) return reply;
 
     const { task } = await findVisibleTask(req.params.circleId, req.params.taskId, member);
     if (!task) return reply.code(404).send({ error: "Task not found" });
@@ -807,9 +857,9 @@ export default async function tasks(app) {
   // GET /circles/:circleId/tasks/:taskId/comments
   app.get("/circles/:circleId/tasks/:taskId/comments", async (req, reply) => {
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
+    if (!authenticatedUserId) return reply;
     const member = await assertRequestMember(db, req.params.circleId, req, reply);
-    if (!member) return;
+    if (!member) return reply;
     const { task } = await findVisibleTask(req.params.circleId, req.params.taskId, member);
     if (!task) return reply.code(404).send({ error: "Task not found" });
     const pagination = parseCursorPagination(req.query);
@@ -825,9 +875,9 @@ export default async function tasks(app) {
   // POST /circles/:circleId/tasks/:taskId/comments
   app.post("/circles/:circleId/tasks/:taskId/comments", async (req, reply) => {
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
+    if (!authenticatedUserId) return reply;
     const member = await assertRequestMember(db, req.params.circleId, req, reply);
-    if (!member) return;
+    if (!member) return reply;
     const { body } = req.body ?? {};
     if (!body?.trim()) return reply.code(400).send({ error: "body is required" });
     const { task } = await findVisibleTask(req.params.circleId, req.params.taskId, member);
@@ -842,9 +892,9 @@ export default async function tasks(app) {
   // DELETE /circles/:circleId/tasks/:taskId/comments/:commentId
   app.delete("/circles/:circleId/tasks/:taskId/comments/:commentId", async (req, reply) => {
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
+    if (!authenticatedUserId) return reply;
     const member = await assertRequestMember(db, req.params.circleId, req, reply);
-    if (!member) return;
+    if (!member) return reply;
     const { task } = await findVisibleTask(req.params.circleId, req.params.taskId, member);
     if (!task) return reply.code(404).send({ error: "Task not found" });
     const comment = await db.taskComment.findFirst({

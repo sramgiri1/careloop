@@ -20,12 +20,12 @@ struct RecipientManagementView: View {
     @State private var pendingInvites: [GroupInvitation] = []
     @State private var upgradeRequests: [PremiumUpgradeRequestSummary] = []
 
-    private let rose = Color(red: 0.85, green: 0.30, blue: 0.50)
-    private let blue = Color(red: 0.13, green: 0.56, blue: 0.87)
-    private let teal = Color(red: 0.16, green: 0.80, blue: 0.72)
-    private let dark = Color(red: 0.10, green: 0.16, blue: 0.24)
-    private let mid = Color(red: 0.43, green: 0.50, blue: 0.60)
-    private let bg = Color(red: 0.95, green: 0.96, blue: 0.99)
+    private let rose = CareTheme.accent
+    private let blue = CareTheme.accent
+    private let teal = CareTheme.accent
+    private let dark = Color.primary
+    private let mid = Color.secondary
+    private let bg = CareTheme.background
 
     private var recipients: [CareRecipient] {
         appState.activeCircle?.orderedRecipients ?? []
@@ -49,9 +49,9 @@ struct RecipientManagementView: View {
                             HStack(spacing: 12) {
                                 Image(systemName: "crown.fill")
                                     .font(.system(size: 15, weight: .bold))
-                                    .foregroundStyle(Color(red: 0.55, green: 0.22, blue: 0.97))
+                                    .foregroundStyle(CareTheme.accent)
                                     .frame(width: 34, height: 34)
-                                    .background(Circle().fill(Color(red: 0.55, green: 0.22, blue: 0.97).opacity(0.12)))
+                                    .background(Circle().fill(CareTheme.accent.opacity(0.12)))
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Manage Premium")
                                         .font(.system(size: 14, weight: .bold, design: .rounded))
@@ -66,7 +66,7 @@ struct RecipientManagementView: View {
                                     .foregroundStyle(mid.opacity(0.65))
                             }
                             .padding(16)
-                            .background(Color.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .background(CareTheme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                             .shadow(color: .black.opacity(0.04), radius: 6, x: 0, y: 2)
                         }
                         .buttonStyle(.plain)
@@ -236,7 +236,7 @@ struct RecipientManagementView: View {
             }
         }
         .padding(16)
-        .background(Color.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(CareTheme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .shadow(color: .black.opacity(0.04), radius: 6, x: 0, y: 2)
     }
 
@@ -252,14 +252,14 @@ struct RecipientManagementView: View {
                     }
                 }
             }
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(CareTheme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .shadow(color: .black.opacity(0.04), radius: 6, x: 0, y: 2)
         }
     }
 
     private var upgradeRequestSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionLabel("Upgrade Requests", icon: "paperplane.fill", color: Color(red: 0.55, green: 0.22, blue: 0.97))
+            sectionLabel("Upgrade Requests", icon: "paperplane.fill", color: CareTheme.accent)
 
             VStack(spacing: 0) {
                 ForEach(Array(upgradeRequests.enumerated()), id: \.element.id) { index, request in
@@ -269,7 +269,7 @@ struct RecipientManagementView: View {
                     }
                 }
             }
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(CareTheme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .shadow(color: .black.opacity(0.04), radius: 6, x: 0, y: 2)
         }
     }
@@ -278,10 +278,10 @@ struct RecipientManagementView: View {
         HStack(spacing: 14) {
             ZStack {
                 Circle()
-                    .fill(Color(red: 0.55, green: 0.22, blue: 0.97).opacity(0.12))
+                    .fill(CareTheme.accent.opacity(0.12))
                 Image(systemName: "crown.fill")
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Color(red: 0.55, green: 0.22, blue: 0.97))
+                    .foregroundStyle(CareTheme.accent)
             }
             .frame(width: 36, height: 36)
 
@@ -417,7 +417,7 @@ struct RecipientManagementView: View {
                         premiumStatusIcon(for: recipient)
                         Text(recipient.premiumPlanSummaryLabel)
                             .font(.system(size: 12, weight: .bold, design: .rounded))
-                            .foregroundStyle(recipient.hasPremium ? Color(red: 0.55, green: 0.22, blue: 0.97) : mid)
+                            .foregroundStyle(recipient.hasPremium ? CareTheme.accent : mid)
                         if recipient.hasPremium {
                             Button("Manage") {
                                 managementRecipient = recipient
@@ -425,7 +425,7 @@ struct RecipientManagementView: View {
                             .font(.system(size: 11, weight: .bold, design: .rounded))
                             .buttonStyle(.bordered)
                             .controlSize(.mini)
-                            .tint(Color(red: 0.55, green: 0.22, blue: 0.97))
+                            .tint(CareTheme.accent)
                             .accessibilityIdentifier("recipient-manage-plan-\(recipient.id)")
                         }
                     }
@@ -520,7 +520,7 @@ struct RecipientManagementView: View {
                         .padding(.vertical, 12)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(Color(red: 0.55, green: 0.22, blue: 0.97))
+                .tint(CareTheme.accent)
                 .accessibilityIdentifier("recipient-upgrade-\(recipient.id)")
             } else {
                 Button {
@@ -532,12 +532,12 @@ struct RecipientManagementView: View {
                         .padding(.vertical, 12)
                 }
                 .buttonStyle(.bordered)
-                .tint(Color(red: 0.55, green: 0.22, blue: 0.97))
+                .tint(CareTheme.accent)
                 .accessibilityIdentifier("recipient-manage-plan-footer-\(recipient.id)")
             }
         }
         .padding(18)
-        .background(Color.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(CareTheme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .shadow(color: .black.opacity(0.04), radius: 6, x: 0, y: 2)
         .accessibilityIdentifier("recipient-card-\(recipient.id)")
     }
@@ -549,11 +549,11 @@ struct RecipientManagementView: View {
     private func premiumStatusIcon(for recipient: CareRecipient) -> some View {
         Image(systemName: recipient.premiumStatusIconName)
             .font(.system(size: 12, weight: .bold))
-            .foregroundStyle(recipient.hasPremium ? Color(red: 0.55, green: 0.22, blue: 0.97) : mid)
+            .foregroundStyle(recipient.hasPremium ? CareTheme.accent : mid)
             .frame(width: 28, height: 28)
             .background(
                 Circle()
-                    .fill((recipient.hasPremium ? Color(red: 0.55, green: 0.22, blue: 0.97) : mid).opacity(0.11))
+                    .fill((recipient.hasPremium ? CareTheme.accent : mid).opacity(0.11))
             )
             .accessibilityElement(children: .ignore)
             .accessibilityHidden(false)
@@ -592,11 +592,7 @@ struct RecipientManagementView: View {
                 .padding(.horizontal, 28)
                 .padding(.vertical, 14)
                 .background(
-                    LinearGradient(
-                        colors: [rose, Color(red: 0.95, green: 0.55, blue: 0.30)],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    ),
+                    CareTheme.fill,
                     in: Capsule()
                 )
             }

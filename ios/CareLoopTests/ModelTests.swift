@@ -1153,3 +1153,130 @@ final class CircleHomePolicyTests: XCTestCase {
         XCTAssertEqual(summaries.first(where: { $0.recipient.id == "r1" })?.supportingCaregiverCount, 2)
     }
 }
+
+final class PlannerTests: XCTestCase {
+    func testOpenOrderAndExclusions() {
+        let date = Date()
+        func task(_ id: String, _ due: Date?, _ status: TaskStatus = .pending) -> CareTask {
+            CareTask(id: id, title: id, notes: nil, dueAt: due, status: status, priority: .normal,
+                     completedAt: nil, archivedAt: nil, circleId: "circle", creatorId: "owner",
+                     assigneeId: "owner", assignee: nil)
+        }
+        let rows = [task("d", nil), task("z", date, .skipped), task("b", date),
+                    task("c", date, .done), task("a", date), task("past", date.addingTimeInterval(-1))]
+        XCTAssertEqual(PlannerOrder.open(rows).map(\.id), ["past", "a", "b", "d"])
+    }
+
+    func testLocalWeekAcrossClockChange() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.firstWeekday = 2
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        let date = try XCTUnwrap(calendar.date(from: DateComponents(year: 2027, month: 3, day: 14)))
+        let dates = BoardWeek.days(containing: date, calendar: calendar)
+        XCTAssertEqual(dates.map { calendar.component(.day, from: $0) }, Array(8...14))
+        XCTAssertEqual(Set(dates).count, 7)
+        XCTAssertTrue(dates.allSatisfy { $0 == calendar.startOfDay(for: $0) })
+    }
+}
+
+final class PlannerRowPresentationTests: XCTestCase {
+    func testOnlyCompletedTasksCreditACompleter() {
+        XCTAssertEqual(TaskStatus.skipped.rowDescription(completedBy: "Alex"), "Skipped")
+        XCTAssertEqual(TaskStatus.done.rowDescription(completedBy: "Alex"), "Done by Alex")
+        XCTAssertEqual(TaskStatus.done.rowDescription(completedBy: nil), "Done")
+        XCTAssertEqual(TaskStatus.pending.rowDescription(completedBy: nil), "Pending")
+        XCTAssertEqual(TaskStatus.inProgress.rowDescription(completedBy: nil), "In Progress")
+    }
+}
+
+final class PlannerEntryPointTests: XCTestCase {
+    func testShortcutsAreRoleScopedAndCannotMutateFromURLs() throws {
+        for host in ["week", "call", "new-task", "appointment"] {
+            let link = try XCTUnwrap(PlannerLink(url: URL(string: "careloop://" + host)!))
+            XCTAssertTrue(link.allowed(for: .admin))
+            XCTAssertFalse(link.allowed(for: .recipient))
+        }
+        XCTAssertTrue(PlannerLink.today.allowed(for: .recipient))
+        XCTAssertEqual(PlannerLink(url: URL(string: "careloop://plan")!), .plan)
+        XCTAssertTrue(PlannerLink.plan.allowed(for: .recipient))
+        XCTAssertNil(PlannerLink(url: URL(string: "careloop://plan/other-circle")!))
+        XCTAssertEqual(PlannerLink(url: URL(string: "careloop://task/c1/t1")!), .task(circle: "c1", id: "t1"))
+        for url in ["careloop://done", "careloop://task/c1", "careloop://task/c1/t1?done=true", "https://week"] {
+            XCTAssertNil(PlannerLink(url: URL(string: url)!))
+        }
+        XCTAssertFalse(PlannerActions.validID("../tasks"))
+    }
+
+    func testWidgetDefaultOmitsDetailsAndExpires() throws {
+        let now = Date()
+        let row = PlannerSnapshot.Item(id: "task", title: "Sensitive title", receiver: "Private name",
+            due: now, mine: true, canComplete: true, canSnooze: true, receiverID: "patient")
+        let snapshot = PlannerSnapshot(userID: "person", circleID: "family", items: [row], updatedAt: now)
+        let json = String(decoding: try JSONEncoder().encode(snapshot), as: UTF8.self)
+        XCTAssertFalse(json.contains("Sensitive title"))
+        XCTAssertFalse(json.contains("Private name"))
+        XCTAssertFalse(snapshot.items[0].canComplete)
+        XCTAssertTrue(snapshot.isCurrent(at: now))
+        XCTAssertFalse(snapshot.isCurrent(at: now.addingTimeInterval(3600)))
+    }
+}
+
+final class WidgetSummaryTests: XCTestCase {
+    private var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        return calendar
+    }
+
+    private func time(_ hour: Int) -> Date {
+        Date(timeIntervalSince1970: TimeInterval(hour * 3600))
+    }
+
+    private func task(_ hour: Int?, mine: Bool = false, unassigned: Bool? = false,
+                      appointment: Bool = false) -> PlannerSnapshot.Item {
+        PlannerSnapshot.Item(id: String(hour ?? -1), title: "Private task", receiver: "Private name",
+                             due: hour.map(time), mine: mine, canComplete: true, canSnooze: true,
+                             appointment: appointment, receiverID: "patient", unassigned: unassigned)
+    }
+
+    func testDayPartsCountOverdueOnceAndIgnoreVisitsUndatedAndFutureDays() {
+        let rows = [task(-1), task(8), task(9), task(12), task(17), task(24), task(nil),
+                    task(11, appointment: true)]
+        let parts = WidgetSummary.dayParts(rows, at: time(9), calendar: calendar)
+        XCTAssertEqual(parts.map(\.id), ["Overdue", "Morning", "Afternoon", "Evening"])
+        XCTAssertEqual(parts.map(\.count), [2, 1, 1, 1])
+    }
+
+    func testPrivateWorkloadSurvivesRedactionAndSnapshotRoundTrip() throws {
+        let rows = [task(8, mine: true), task(11), task(12), task(nil, unassigned: true),
+                    task(15, appointment: true)]
+        let snapshot = PlannerSnapshot(userID: "u", circleID: "c", items: rows, visitsAvailable: false)
+        let data = try JSONEncoder().encode(snapshot)
+        let decoded = try JSONDecoder().decode(PlannerSnapshot.self, from: data)
+        XCTAssertEqual(decoded.visitsAvailable, false)
+        XCTAssertTrue(decoded.items.allSatisfy {
+            $0.title.isEmpty && $0.receiver == nil && $0.receiverID == nil && !$0.canComplete && !$0.canSnooze
+        })
+        let groups = WidgetSummary.workload(decoded.items)
+        XCTAssertEqual(groups.map(\.id), ["Assigned to me", "With others", "Unassigned"])
+        XCTAssertEqual(groups.map(\.count), [1, 2, 1])
+    }
+
+    func testLegacySnapshotDoesNotGuessOwnership() {
+        let groups = WidgetSummary.workload([task(8, mine: true), task(9, unassigned: nil)])
+        XCTAssertEqual(groups.map(\.id), ["Assigned to me", "Other tasks"])
+        XCTAssertEqual(groups.map(\.count), [1, 1])
+    }
+
+    func testPrivatePeriodUsesLocalDayAndNeverAnExactTime() {
+        func label(_ hour: Int?) -> String {
+            WidgetSummary.period(for: hour.map(time), at: time(9), calendar: calendar)
+        }
+        XCTAssertEqual(label(nil), "Anytime")
+        XCTAssertEqual(label(8), "Overdue")
+        XCTAssertEqual(label(9), "Today")
+        XCTAssertEqual(label(23), "Today")
+        XCTAssertEqual(label(24), "Tomorrow")
+        XCTAssertEqual(label(240), "Later")
+    }
+}

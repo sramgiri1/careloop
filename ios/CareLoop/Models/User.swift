@@ -10,6 +10,7 @@ struct CareUser: Identifiable, Codable {
     var notifAssignments: Bool?
     var notifEscalations: Bool?
     var notifDigest: Bool?
+    var notificationPreview: String?
     var termsAcceptedAt: Date?
     var termsAcceptedVersion: String?
     var memberships: [CircleMembership]?

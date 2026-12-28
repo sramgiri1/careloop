@@ -20,16 +20,41 @@ targets:
     platform: iOS
     sources:
       - CareLoop
+      - Shared
+    dependencies:
+      - target: PlannerWidgets
+        embed: true
     settings:
       base:
+        CODE_SIGN_ENTITLEMENTS: CareLoop/CareLoop.entitlements
         INFOPLIST_FILE: CareLoop/Resources/Info.plist
         PRODUCT_BUNDLE_IDENTIFIER: com.careloop.ios
         SUPPORTS_MACCATALYST: NO
       configs:
         Debug:
+          CARELOOP_APS_ENVIRONMENT: development
           CARELOOP_API_BASE_URL: http://127.0.0.1:3000
         Release:
+          CARELOOP_APS_ENVIRONMENT: production
           CARELOOP_API_BASE_URL: https://api.careloop.example
+
+  PlannerWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - PlannerWidgets
+      - Shared
+    settings:
+      base:
+        APPLICATION_EXTENSION_API_ONLY: YES
+        CODE_SIGN_ENTITLEMENTS: PlannerWidgets/PlannerWidgets.entitlements
+        INFOPLIST_FILE: PlannerWidgets/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: com.careloop.ios.PlannerWidgets
+        SKIP_INSTALL: YES
+        SUPPORTS_MACCATALYST: NO
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) WIDGET_EXTENSION"
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
 
   CareLoopTests:
     type: bundle.unit-test
@@ -44,3 +69,16 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.careloop.ios.tests
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/CareLoop.app/CareLoop"
         BUNDLE_LOADER: "$(TEST_HOST)"
+
+  CareLoopUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - CareLoopUITests
+    dependencies:
+      - target: CareLoop
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.careloop.ios.uitests
+        TEST_TARGET_NAME: CareLoop

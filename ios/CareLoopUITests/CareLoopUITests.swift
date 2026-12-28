@@ -148,19 +148,52 @@ final class CareLoopUITests: XCTestCase {
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         XCTAssertTrue(inviteButton.waitForExistence(timeout: 5))
 
-        for _ in 0..<4 {
-            if inviteButton.isEnabled {
-                return
-            }
-            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
-            usleep(250_000)
-        }
-
+        // SwiftUI exposes the whole row as a switch. Tap the actual trailing control.
+        if !toggle.isHittable { app.swipeUp() }
+        XCTAssertTrue(toggle.isHittable)
+        let thumb = toggle.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            .withOffset(CGVector(dx: -24, dy: 0))
+        if !inviteButton.isEnabled { thumb.tap() }
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: inviteButton)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
         XCTAssertTrue(inviteButton.isEnabled)
     }
 
     @MainActor
+    private func requireReportLabel(_ label: String, in app: XCUIApplication,
+                                    file: StaticString = #filePath, line: UInt = #line) {
+        // Section headers can be uppercased and exposed as a heading rather than StaticText.
+        let element = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label ==[c] %@", label)).firstMatch
+        for _ in 0..<5 {
+            if element.waitForExistence(timeout: 1) { return }
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(element.exists, "Missing report label: " + label, file: file, line: line)
+    }
+
+    @MainActor
+    private func openTab(_ name: String, in app: XCUIApplication) {
+        let tab = app.tabBars.buttons[name]
+        XCTAssertTrue(tab.waitForExistence(timeout: 5), "Missing tab " + name)
+        if !tab.isSelected { tab.tap() }
+    }
+
+    @MainActor
     private func tapQuickAction(_ identifier: String, in app: XCUIApplication) {
+        switch identifier {
+        case "quick-action-task-board", "quick-action-my-task-board":
+            openTab("Plan", in: app)
+            return
+        case "quick-action-care-receivers", "quick-action-people-access", "quick-action-care-circle":
+            openTab("People", in: app)
+        case "quick-action-insights", "quick-action-activity", "quick-action-settings", "quick-action-upgrade-premium":
+            openTab("More", in: app)
+        default:
+            if identifier.hasPrefix("receiver-summary-") || identifier.hasPrefix("prepare-call-") {
+                openTab("People", in: app)
+            }
+        }
         let button = app.buttons[identifier]
 
         for _ in 0..<5 {
@@ -555,7 +588,7 @@ final class CareLoopUITests: XCTestCase {
         typeText(into: app.textFields["new-task-title-field"], text: oneTimeTaskTitle)
         app.buttons["new-task-submit-button"].tap()
         XCTAssertTrue(app.staticTexts[oneTimeTaskTitle].waitForExistence(timeout: 8))
-        app.buttons["task-board-back-to-dashboard-button"].tap()
+        openTab("Today", in: app)
         reopenCircle(in: app, named: circleName)
 
         tapQuickAction("quick-action-upgrade-premium", in: app)
@@ -566,24 +599,35 @@ final class CareLoopUITests: XCTestCase {
         XCTAssertTrue(app.buttons["simulate-premium-success-button"].waitForExistence(timeout: 5))
         app.buttons["simulate-premium-success-button"].tap()
         XCTAssertTrue(app.staticTexts["Premium is active for \(recipientName)"].waitForExistence(timeout: 10))
-        if app.buttons["premium-success-continue-button"].waitForExistence(timeout: 5) {
-            app.buttons["premium-success-continue-button"].tap()
+        // The enclosing success view can supply its identifier to its children.
+        // Dismiss the active sheet before touching controls underneath it.
+        let proceed = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ OR label == %@", "premium-success-continue-button", "Continue"
+        )).firstMatch
+        if proceed.waitForExistence(timeout: 3), proceed.isHittable {
+            proceed.tap()
+        } else {
+            let close = app.buttons["Close"].firstMatch
+            XCTAssertTrue(close.waitForExistence(timeout: 5))
+            close.tap()
         }
-
-        if app.buttons["circle-directory-button"].waitForExistence(timeout: 5) {
-            app.buttons["circle-directory-button"].tap()
-            reopenCircle(in: app, named: circleName)
-        }
+        waitForDisappearance(of: app.staticTexts["Premium is active for \(recipientName)"], timeout: 8)
+        let directory = app.buttons["circle-directory-button"]
+        XCTAssertTrue(directory.waitForExistence(timeout: 5))
+        directory.tap()
+        reopenCircle(in: app, named: circleName)
 
         tapQuickAction("quick-action-task-board", in: app)
         openNewTaskComposer(in: app)
+        let choice = app.buttons["board-create-for-r1"]
+        if choice.waitForExistence(timeout: 1) { choice.tap() }
         typeText(into: app.textFields["new-task-title-field"], text: recurringTaskTitle)
         XCTAssertTrue(app.buttons["task-mode-repeating-button"].waitForExistence(timeout: 5))
         app.buttons["task-mode-repeating-button"].tap()
         XCTAssertFalse(app.staticTexts["Recurring schedules require premium"].exists)
         XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 5))
         app.buttons["Cancel"].tap()
-        app.buttons["task-board-back-to-dashboard-button"].tap()
+        openTab("Today", in: app)
         reopenCircle(in: app, named: circleName)
 
         tapQuickAction("quick-action-insights", in: app)
@@ -598,6 +642,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 15))
+        openTab("People", in: app)
         _ = waitForStaticText(containing: "Lakshmi", in: app, timeout: 8)
         _ = waitForStaticText(containing: "Suresh", in: app, timeout: 5)
 
@@ -616,8 +661,9 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["caregiver-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 15))
+        openTab("People", in: app)
         _ = waitForStaticText(containing: "Maya", in: app, timeout: 8)
-        _ = waitForStaticText(containing: "My Task Board", in: app, timeout: 5)
+        XCTAssertTrue(app.tabBars.buttons["Plan"].exists)
 
         tapQuickAction("quick-action-my-task-board", in: app)
         _ = waitForStaticText(containing: "Sanitize bottles", in: app, timeout: 10)
@@ -655,9 +701,82 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["caregiver-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 15))
+        openTab("People", in: app)
         _ = waitForStaticText(containing: "Robert", in: app, timeout: 8)
         tapQuickAction("quick-action-my-task-board", in: app)
         _ = waitForStaticText(containing: "Replace front door sensor battery", in: app, timeout: 10)
+    }
+
+    @MainActor
+    private func capturePlanner(_ name: String) {
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = "Planner-" + name
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
+    @MainActor
+    func test_plannerVisualJourney() throws {
+        let app = launchApp(arguments: ["-careloop-ui-scenario", "organizer-home"])
+        let board = app.buttons["open-task-board-button"]
+        XCTAssertTrue(board.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["next-up-t2"].waitForExistence(timeout: 5))
+        capturePlanner("home")
+        board.tap()
+        let week = app.segmentedControls.buttons["Week"]
+        XCTAssertTrue(week.waitForExistence(timeout: 5))
+        let task = app.buttons["task-card-t2"]
+        XCTAssertTrue(task.waitForExistence(timeout: 5))
+        capturePlanner("all")
+        week.tap()
+        XCTAssertTrue(app.buttons["board-week-next"].waitForExistence(timeout: 5))
+        capturePlanner("agenda")
+    }
+
+    @MainActor
+    func test_todayQuickAddOpensComposerAndCancelReturnsToPlan() throws {
+        let app = launchApp(arguments: ["-careloop-ui-scenario", "organizer-home"])
+        let menu = app.buttons["today-add-menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        XCTAssertTrue(menu.isHittable)
+        menu.tap()
+        let newTask = app.buttons["New task"]
+        XCTAssertTrue(newTask.waitForExistence(timeout: 3))
+        newTask.tap()
+        let choice = app.buttons["board-create-for-r1"]
+        if choice.waitForExistence(timeout: 2) { choice.tap() }
+        let title = app.textFields["new-task-title-field"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertTrue(title.isHittable)
+        XCTAssertFalse(app.buttons["new-task-submit-button"].isEnabled)
+        capturePlanner("compose")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.scrollViews["task-board-screen"].waitForExistence(timeout: 5))
+        openTab("Today", in: app)
+        XCTAssertTrue(app.buttons["next-up-t2"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func test_plannerReceiverWeek() throws {
+        let app = launchApp(arguments: ["-careloop-ui-scenario", "organizer-home"])
+        tapQuickAction("receiver-summary-r1", in: app)
+        let week = app.segmentedControls.buttons["Week"]
+        XCTAssertTrue(week.waitForExistence(timeout: 6))
+        capturePlanner("list")
+        week.tap()
+        let next = app.buttons["board-week-next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        capturePlanner("week")
+        next.tap()
+        capturePlanner("next-week")
+        let day = app.buttons["board-week-day-0"]
+        XCTAssertTrue(day.waitForExistence(timeout: 3))
+        day.tap()
+        XCTAssertTrue(day.isSelected)
+        capturePlanner("selected-day")
+        app.buttons["board-week-previous"].tap()
+        app.segmentedControls.buttons["List"].tap()
+        XCTAssertFalse(next.exists)
     }
 
     @MainActor
@@ -666,12 +785,17 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Care Receivers"].exists)
+        XCTAssertTrue(app.buttons["today-add-menu"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["open-task-board-button"].exists)
+        XCTAssertTrue(app.buttons["today-help-requests"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["Plan"].exists)
+        capturePlanner("organizer")
+        openTab("People", in: app)
+        XCTAssertTrue(app.staticTexts["Care Receivers"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Maya"].exists)
+        capturePlanner("people")
         XCTAssertTrue(app.images["receiver-plan-badge-r1"].exists)
         XCTAssertTrue(app.images["receiver-plan-badge-r2"].exists)
-        XCTAssertTrue(app.staticTexts["Task Board"].exists)
-        dashboard.swipeUp()
         XCTAssertTrue(app.staticTexts["People & Access"].waitForExistence(timeout: 3))
     }
 
@@ -681,7 +805,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
+        openTab("People", in: app)
         XCTAssertTrue(app.buttons["quick-action-people-access"].waitForExistence(timeout: 3))
         app.buttons["quick-action-people-access"].tap()
 
@@ -698,7 +822,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
+        openTab("People", in: app)
         XCTAssertTrue(app.buttons["quick-action-people-access"].waitForExistence(timeout: 3))
         app.buttons["quick-action-people-access"].tap()
 
@@ -718,7 +842,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
+        openTab("People", in: app)
         XCTAssertTrue(app.buttons["quick-action-people-access"].waitForExistence(timeout: 3))
         app.buttons["quick-action-people-access"].tap()
 
@@ -800,7 +924,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
+        openTab("People", in: app)
         XCTAssertTrue(app.buttons["quick-action-care-receivers"].waitForExistence(timeout: 3))
         app.buttons["quick-action-care-receivers"].tap()
 
@@ -822,7 +946,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
+        openTab("People", in: app)
         XCTAssertTrue(app.buttons["quick-action-care-receivers"].waitForExistence(timeout: 3))
         app.buttons["quick-action-care-receivers"].tap()
 
@@ -841,7 +965,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
+        openTab("People", in: app)
         XCTAssertTrue(app.buttons["quick-action-care-receivers"].waitForExistence(timeout: 3))
         app.buttons["quick-action-care-receivers"].tap()
 
@@ -893,7 +1017,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
+        openTab("People", in: app)
         XCTAssertTrue(app.buttons["quick-action-care-receivers"].waitForExistence(timeout: 3))
         app.buttons["quick-action-care-receivers"].tap()
 
@@ -923,7 +1047,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
+        openTab("People", in: app)
         XCTAssertTrue(app.buttons["quick-action-care-receivers"].waitForExistence(timeout: 3))
         app.buttons["quick-action-care-receivers"].tap()
 
@@ -977,7 +1101,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
+        openTab("More", in: app)
         XCTAssertTrue(app.buttons["quick-action-upgrade-premium"].waitForExistence(timeout: 3))
         app.buttons["quick-action-upgrade-premium"].tap()
 
@@ -998,7 +1122,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
+        openTab("People", in: app)
         XCTAssertTrue(app.buttons["quick-action-care-receivers"].waitForExistence(timeout: 3))
         app.buttons["quick-action-care-receivers"].tap()
 
@@ -1021,9 +1145,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
-        XCTAssertTrue(app.buttons["quick-action-care-receivers"].waitForExistence(timeout: 3))
-        app.buttons["quick-action-care-receivers"].tap()
+        tapQuickAction("quick-action-care-receivers", in: app)
 
         XCTAssertTrue(app.staticTexts["Care Receiver Management"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Billing retry plan"].waitForExistence(timeout: 3))
@@ -1039,11 +1161,17 @@ final class CareLoopUITests: XCTestCase {
         let app = launchApp(arguments: ["-careloop-ui-scenario", "caregiver-home"])
 
         XCTAssertTrue(app.scrollViews["caregiver-dashboard"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Maya"].exists)
+        XCTAssertTrue(app.tabBars.buttons["Plan"].exists)
+        XCTAssertTrue(app.buttons["today-help-requests"].waitForExistence(timeout: 5))
+        capturePlanner("caregiver")
+        openTab("People", in: app)
+        XCTAssertTrue(app.staticTexts["Maya"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["David"].exists)
         XCTAssertTrue(app.images["receiver-plan-badge-r1"].exists)
+        XCTAssertFalse(app.buttons["quick-action-people-access"].exists)
+        openTab("More", in: app)
+        XCTAssertTrue(app.buttons["quick-action-settings"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["quick-action-upgrade-premium"].exists)
-        XCTAssertTrue(app.staticTexts["My Task Board"].exists)
     }
 
     @MainActor
@@ -1052,13 +1180,11 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["caregiver-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
-        XCTAssertTrue(app.buttons["quick-action-activity"].waitForExistence(timeout: 3))
-        app.buttons["quick-action-activity"].tap()
+        tapQuickAction("quick-action-activity", in: app)
 
-        XCTAssertTrue(app.staticTexts["Overview"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Maya"].exists)
-        XCTAssertTrue(app.staticTexts["A task was completed"].exists)
+        requireReportLabel("Overview", in: app)
+        requireReportLabel("Maya", in: app)
+        requireReportLabel("A task was completed", in: app)
     }
 
     @MainActor
@@ -1066,8 +1192,7 @@ final class CareLoopUITests: XCTestCase {
         let app = launchApp(arguments: ["-careloop-ui-scenario", "caregiver-home"])
 
         XCTAssertTrue(app.scrollViews["caregiver-dashboard"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["quick-action-my-task-board"].waitForExistence(timeout: 3))
-        app.buttons["quick-action-my-task-board"].tap()
+        openTab("Plan", in: app)
 
         XCTAssertTrue(app.scrollViews["task-board-screen"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["add-task-button"].waitForExistence(timeout: 3))
@@ -1095,6 +1220,8 @@ final class CareLoopUITests: XCTestCase {
         XCTAssertTrue(app.buttons["add-task-button"].waitForExistence(timeout: 5))
         app.buttons["add-task-button"].tap()
 
+        let choice = app.buttons["board-create-for-r1"]
+        if choice.waitForExistence(timeout: 1) { choice.tap() }
         typeText(into: app.textFields["new-task-title-field"], text: recurringTaskTitle)
         XCTAssertTrue(app.buttons["task-mode-repeating-button"].waitForExistence(timeout: 5))
         app.buttons["task-mode-repeating-button"].tap()
@@ -1104,11 +1231,17 @@ final class CareLoopUITests: XCTestCase {
         app.buttons["new-task-submit-button"].tap()
 
         XCTAssertTrue(app.staticTexts[recurringTaskTitle].waitForExistence(timeout: 5))
-        let recurringTaskCard = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", recurringTaskTitle)).firstMatch
+        let recurringTaskCard = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "task-card-", recurringTaskTitle
+        )).firstMatch
         XCTAssertTrue(recurringTaskCard.waitForExistence(timeout: 3))
         recurringTaskCard.tap()
 
         XCTAssertTrue(app.scrollViews["task-detail-screen"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["task-detail-title"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.textFields["task-detail-title-field"].exists)
+        capturePlanner("detail")
+        app.buttons["task-detail-edit-button"].tap()
         XCTAssertTrue(app.textFields["task-detail-title-field"].waitForExistence(timeout: 3))
         XCTAssertEqual(app.textFields["task-detail-title-field"].value as? String, recurringTaskTitle)
         XCTAssertTrue(app.staticTexts["Repeats"].waitForExistence(timeout: 3))
@@ -1144,6 +1277,8 @@ final class CareLoopUITests: XCTestCase {
 
         XCTAssertTrue(app.scrollViews["task-board-screen"].waitForExistence(timeout: 5))
         app.buttons["add-task-button"].tap()
+        let choice = app.buttons["board-create-for-r1"]
+        if choice.waitForExistence(timeout: 1) { choice.tap() }
         typeText(into: app.textFields["new-task-title-field"], text: recurringTaskTitle)
         app.buttons["task-mode-repeating-button"].tap()
         app.buttons["new-task-submit-button"].tap()
@@ -1159,6 +1294,31 @@ final class CareLoopUITests: XCTestCase {
             NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", recurringTaskTitle, "Tomorrow")
         ).firstMatch
         XCTAssertTrue(nextOccurrence.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func test_plannerSkipIsDistinctFromDone() throws {
+        let app = launchApp(arguments: [
+            "-careloop-ui-scenario", "organizer-home",
+            "-careloop-ui-pending-task", "t2", "-careloop-ui-pending-circle", "c1"
+        ])
+        let card = app.buttons["task-card-t2"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        let toggle = app.buttons["task-toggle-t2"]
+        XCTAssertGreaterThanOrEqual(toggle.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(toggle.frame.height, 44)
+        XCTAssertFalse(toggle.frame.intersects(card.frame))
+        XCTAssertEqual(card.value as? String, "Pending")
+        card.press(forDuration: 1.0)
+        let skip = app.buttons["Skip task"].firstMatch
+        XCTAssertTrue(skip.waitForExistence(timeout: 4))
+        skip.tap()
+        let skipped = NSPredicate(format: "value == %@", "Skipped")
+        let changed = expectation(for: skipped, evaluatedWith: card)
+        wait(for: [changed], timeout: 5)
+        XCTAssertTrue(card.label.contains("Skipped"))
+        XCTAssertEqual(app.buttons["task-card-t4"].value as? String, "Done")
+        XCTAssertFalse(app.scrollViews["task-detail-screen"].exists)
     }
 
     @MainActor
@@ -1306,27 +1466,19 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
-        if !app.buttons["quick-action-insights"].exists {
-            dashboard.swipeUp()
-        }
-        XCTAssertTrue(app.buttons["quick-action-insights"].waitForExistence(timeout: 3))
-        app.buttons["quick-action-insights"].tap()
+        tapQuickAction("quick-action-insights", in: app)
 
-        XCTAssertTrue(app.staticTexts["Overview"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Adherence"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["75%"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["3 of 4 due tasks completed, 2 on time."].waitForExistence(timeout: 3))
-        app.swipeUp()
-        XCTAssertTrue(app.staticTexts["Missed trend"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["1 of 4 due tasks were missed in this window."].waitForExistence(timeout: 3))
-        app.swipeUp()
-        XCTAssertTrue(app.staticTexts["Caregiver load"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["2 active · 1 overdue"].waitForExistence(timeout: 3))
-        app.swipeUp()
-        XCTAssertTrue(app.staticTexts["Escalation response"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["1 escalation"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["18 min avg response"].waitForExistence(timeout: 3))
+        requireReportLabel("Overview", in: app)
+        requireReportLabel("Adherence", in: app)
+        requireReportLabel("75%", in: app)
+        requireReportLabel("3 of 4 due tasks completed, 2 on time.", in: app)
+        requireReportLabel("Missed trend", in: app)
+        requireReportLabel("1 of 4 due tasks were missed in this window.", in: app)
+        requireReportLabel("Caregiver load", in: app)
+        requireReportLabel("2 active · 1 overdue", in: app)
+        requireReportLabel("Escalation response", in: app)
+        requireReportLabel("1 escalation", in: app)
+        requireReportLabel("18 min avg response", in: app)
     }
 
     @MainActor
@@ -1335,25 +1487,20 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
-        if !app.buttons["quick-action-insights"].exists {
-            dashboard.swipeUp()
-        }
-        XCTAssertTrue(app.buttons["quick-action-insights"].waitForExistence(timeout: 3))
-        app.buttons["quick-action-insights"].tap()
+        tapQuickAction("quick-action-insights", in: app)
 
-        XCTAssertTrue(app.staticTexts["Overview"].waitForExistence(timeout: 5))
+        requireReportLabel("Overview", in: app)
         XCTAssertTrue(app.buttons["David"].waitForExistence(timeout: 3))
         app.buttons["David"].tap()
 
-        XCTAssertTrue(app.staticTexts["Premium is required for David"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Premium reports unlock"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["Missed-task trends and escalation response timing"].waitForExistence(timeout: 3))
+        requireReportLabel("Premium is required for David", in: app)
+        requireReportLabel("Premium reports unlock", in: app)
+        requireReportLabel("Missed-task trends and escalation response timing", in: app)
         XCTAssertTrue(app.buttons["insights-upgrade-button"].exists)
 
         XCTAssertTrue(app.buttons["All recipients"].waitForExistence(timeout: 3))
         app.buttons["All recipients"].tap()
-        XCTAssertTrue(app.staticTexts["Upgrade locked care receivers"].waitForExistence(timeout: 3))
+        requireReportLabel("Upgrade locked care receivers", in: app)
         XCTAssertTrue(app.buttons["insights-view-premium-recipient-button"].waitForExistence(timeout: 3))
         if !app.buttons["Unlock Premium for David"].exists {
             app.swipeUp()
@@ -1367,10 +1514,7 @@ final class CareLoopUITests: XCTestCase {
         let dashboard = app.scrollViews["organizer-dashboard"]
 
         XCTAssertTrue(dashboard.waitForExistence(timeout: 5))
-        dashboard.swipeUp()
-        if !app.buttons["quick-action-settings"].exists {
-            dashboard.swipeUp()
-        }
+        openTab("More", in: app)
         XCTAssertTrue(app.buttons["quick-action-settings"].waitForExistence(timeout: 3))
         app.buttons["quick-action-settings"].tap()
 
@@ -1473,6 +1617,7 @@ final class CareLoopUITests: XCTestCase {
 
         XCTAssertTrue(app.scrollViews["care-receiver-home"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.images["receiver-home-plan-badge"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Plan"].exists)
         XCTAssertFalse(app.buttons["quick-action-upgrade-premium"].exists)
         XCTAssertTrue(app.staticTexts["Lunchtime hydration check"].exists)
         XCTAssertTrue(app.buttons["View All My Tasks"].exists)
@@ -1484,6 +1629,7 @@ final class CareLoopUITests: XCTestCase {
 
         XCTAssertTrue(app.scrollViews["care-receiver-home"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Lunchtime hydration check"].exists)
+        capturePlanner("receiver")
 
         app.buttons["receiver-next-task-primary"].tap()
 
@@ -1513,5 +1659,149 @@ final class CareLoopUITests: XCTestCase {
         XCTAssertTrue(app.scrollViews["recipient-task-board-screen"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Breakfast check-in"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Done by Maya"].waitForExistence(timeout: 3))
+    }
+
+    // The API runs on loopback, with only disposable users from the demo seed.
+    private func plannerRequest(_ path: String, token: String, body: [String: Any]? = nil,
+                                expected: Int = 200) async throws -> Data {
+        let request = try authorizedRequest(path: path, method: body == nil ? "GET" : "POST",
+                                            accessToken: token, jsonBody: body)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let http = try XCTUnwrap(response as? HTTPURLResponse)
+        XCTAssertEqual(http.statusCode, expected, "Unexpected response for \(path)")
+        return data
+    }
+
+    private func plannerFixture() async throws -> (RecordingLaunchSession, DemoRecipientSummary) {
+        let auth = try await provisionDemoOrganizerSession()
+        let data = try await plannerRequest("/circles", token: auth.accessToken,
+            body: ["name": "Planner test", "recipientName": "Pat"], expected: 201)
+        let circle = try JSONDecoder().decode(DemoMembershipCircle.self, from: data)
+        try await activateRecipientForDemo(accessToken: auth.accessToken, circleName: circle.name, recipientName: "Pat")
+        let people = try await fetchDemoRecipients(circleId: circle.id, accessToken: auth.accessToken)
+        return (RecordingLaunchSession(token: auth.accessToken, circleId: circle.id), try XCTUnwrap(people.first))
+    }
+
+    @MainActor
+    private func openPlanner(_ session: RecordingLaunchSession) -> XCUIApplication {
+        launchApp(arguments: ["-careloop-ui-reset-session"], environment: [
+            "CARELOOP_DEMO_ACCESS_TOKEN": session.token,
+            "CARELOOP_DEMO_CIRCLE_ID": session.circleId,
+            "CARELOOP_DEMO_AUTO_ACTIVATE": "1"
+        ])
+    }
+
+    @MainActor
+    func test_plannerPrivateQuestionPersistsWithoutPublishing() async throws {
+        let (session, person) = try await plannerFixture()
+        let app = openPlanner(session)
+        let marker = "Return trip " + String(UUID().uuidString.prefix(6))
+        let call = "prepare-call-" + person.id
+        tapQuickAction(call, in: app)
+        let field = waitForAnyElement(in: app, identifier: "call.privateQuestion", timeout: 10)
+        typeText(into: field, text: marker)
+        let save = app.buttons["Save privately"]
+        if !save.isHittable { app.swipeUp() }
+        save.tap()
+        XCTAssertTrue(app.staticTexts[marker].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        tapQuickAction(call, in: app)
+        XCTAssertTrue(app.staticTexts[marker].waitForExistence(timeout: 10))
+        capturePlanner("private")
+        app.buttons["Mark call complete"].tap()
+        let confirm = app.buttons["Mark complete"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["No updates to visible tasks."].waitForExistence(timeout: 10))
+        for endpoint in ["tasks", "events", "briefing/" + person.id] {
+            let data = try await plannerRequest("/circles/\(session.circleId)/" + endpoint, token: session.token)
+            XCTAssertFalse(String(decoding: data, as: UTF8.self).contains(marker))
+        }
+    }
+
+    @MainActor
+    func test_plannerAppointmentReviewAndSave() async throws {
+        let (session, person) = try await plannerFixture()
+        let app = openPlanner(session)
+        tapQuickAction("receiver-summary-" + person.id, in: app)
+        let visits = app.segmentedControls.buttons["Visits"]
+        XCTAssertTrue(visits.waitForExistence(timeout: 5))
+        visits.tap()
+        tapQuickAction("appointment-add", in: app)
+        XCTAssertTrue(app.navigationBars[person.name].waitForExistence(timeout: 5))
+        let title = "Station pickup"
+        typeText(into: app.textFields["Title"], text: title)
+        app.buttons["Review"].tap()
+        XCTAssertTrue(app.staticTexts["Only me"].waitForExistence(timeout: 5))
+        capturePlanner("review")
+        let save = app.navigationBars.buttons["Save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        save.tap()
+        waitForDisappearance(of: save, timeout: 10)
+        XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 10))
+        capturePlanner("saved")
+        let data = try await plannerRequest("/circles/\(session.circleId)/appointments", token: session.token)
+        let rows = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows.first?["recipientId"] as? String, person.id)
+        XCTAssertEqual(rows.first?["title"] as? String, title)
+        XCTAssertEqual(rows.first?["audienceIds"] as? [String], [])
+        XCTAssertEqual(rows.first?["taskIds"] as? [String], [])
+    }
+
+    @MainActor
+    func test_plannerHelperAcceptsExistingVisibleTask() async throws {
+        let name = "Ramgiri Family Care"
+        let owner = try await recordingSession(email: "anita.ramgiri@example.com", circleName: name)
+        let helper = try await recordingSession(email: "ravi.ramgiri@example.com", circleName: name)
+        XCTAssertEqual(owner.circleId, helper.circleId)
+        let ownerUser = try await fetchDemoCurrentUser(accessToken: owner.token)
+        let helperUser = try await fetchDemoCurrentUser(accessToken: helper.token)
+        let people = try await fetchDemoRecipients(circleId: owner.circleId, accessToken: owner.token)
+        let person = try XCTUnwrap(people.first { $0.name == "Lakshmi Ramgiri" })
+        let path = "/circles/\(owner.circleId)/tasks"
+        let title = "Transit pass " + String(UUID().uuidString.prefix(6))
+        // The helper creates the task so both parties have existing read access.
+        let data = try await plannerRequest(path, token: helper.token,
+            body: ["title": title, "recipientId": person.id, "assigneeId": ownerUser.id], expected: 201)
+        let created = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let taskID = try XCTUnwrap(created["id"] as? String)
+        let endpoint = path + "/" + taskID + "/handoff"
+        let current = try await plannerRequest(endpoint, token: owner.token)
+        let state = try XCTUnwrap(JSONSerialization.jsonObject(with: current) as? [String: Any])
+        let version = try XCTUnwrap(state["version"] as? String)
+        let expiry = ISO8601DateFormatter().string(from: Date().addingTimeInterval(3600))
+        let offered = try await plannerRequest(endpoint, token: owner.token, body: [
+            "action": "offer", "helperId": helperUser.id, "expiresAt": expiry, "version": version
+        ])
+        let pending = try XCTUnwrap(JSONSerialization.jsonObject(with: offered) as? [String: Any])
+        XCTAssertEqual(pending["ownerId"] as? String, ownerUser.id)
+        let app = openPlanner(helper)
+        tapQuickAction("quick-action-my-task-board", in: app)
+        tapQuickAction("Help requests", in: app)
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        let accept = app.buttons["Accept responsibility"].firstMatch
+        XCTAssertTrue(accept.waitForExistence(timeout: 10))
+        capturePlanner("offer")
+        accept.tap()
+        let dialog = app.sheets.buttons["Accept responsibility"].firstMatch
+        if dialog.waitForExistence(timeout: 2) { dialog.tap() }
+        else { app.buttons.matching(identifier: "Accept responsibility").allElementsBoundByIndex.last?.tap() }
+        var after = Data()
+        for _ in 0..<20 {
+            after = try await plannerRequest(endpoint, token: owner.token)
+            let result = try JSONSerialization.jsonObject(with: after) as? [String: Any]
+            if result?["ownerId"] as? String == helperUser.id { break }
+            try await Task.sleep(nanoseconds: 250_000_000)
+        }
+        let accepted = try XCTUnwrap(JSONSerialization.jsonObject(with: after) as? [String: Any])
+        XCTAssertEqual(accepted["ownerId"] as? String, helperUser.id)
+        XCTAssertNil(accepted["pendingID"] as? String)
+        XCTAssertTrue(app.staticTexts["Assigned to You"].waitForExistence(timeout: 10))
+        waitForDisappearance(of: accept, timeout: 5)
+        capturePlanner("accepted")
     }
 }

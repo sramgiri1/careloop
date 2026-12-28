@@ -1,0 +1,181 @@
+name: CareLoop security baseline
+on:
+  push:
+    branches: [codex/integrated-planner, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: careloop-security-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  swift:
+    name: CodeQL / swift
+    runs-on: macos-15
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      security-events: write
+      packages: read
+      actions: read
+    outputs:
+      review: ${{ steps.count.outputs.review }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          languages: swift
+          build-mode: manual
+      - name: Compile the app and embedded widget for analysis
+        run: |
+          xcodebuild -quiet build -project ios/CareLoop.xcodeproj -scheme CareLoop \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/CodeQLBuild" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          category: "/language:swift"
+          output: ${{ runner.temp }}/codeql-results
+          upload-database: false
+      - id: count
+        run: |
+          python3 scripts/security/counts.py codeql "$RUNNER_TEMP/codeql-results" | tee -a "$GITHUB_STEP_SUMMARY" "$GITHUB_OUTPUT.tmp"
+          grep '^review=' "$GITHUB_OUTPUT.tmp" >> "$GITHUB_OUTPUT"
+
+  js:
+    name: CodeQL / javascript-typescript
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+      packages: read
+      actions: read
+    outputs:
+      review: ${{ steps.count.outputs.review }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          languages: javascript-typescript
+          build-mode: none
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          category: "/language:javascript-typescript"
+          output: ${{ runner.temp }}/codeql-results
+          upload-database: false
+      - id: count
+        run: |
+          python3 scripts/security/counts.py codeql "$RUNNER_TEMP/codeql-results" | tee -a "$GITHUB_STEP_SUMMARY" "$GITHUB_OUTPUT.tmp"
+          grep '^review=' "$GITHUB_OUTPUT.tmp" >> "$GITHUB_OUTPUT"
+
+  dependencies:
+    name: OSV-Scanner / npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    outputs:
+      review: ${{ steps.count.outputs.review }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - id: scan
+        uses: google/osv-scanner-action/osv-scanner-action@b063649de1d90608953d3544d68935524358a428 # v2.8.1
+        continue-on-error: true
+        with:
+          scan-args: |-
+            --format=json
+            --output-file=osv-results.json
+            --lockfile=package-lock.json
+      - id: count
+        env:
+          OUTCOME: ${{ steps.scan.outcome }}
+        run: |
+          test -s osv-results.json
+          python3 scripts/security/counts.py osv osv-results.json "$OUTCOME" | tee -a "$GITHUB_STEP_SUMMARY" "$GITHUB_OUTPUT.tmp"
+          grep '^review=' "$GITHUB_OUTPUT.tmp" >> "$GITHUB_OUTPUT"
+
+  mobile:
+    name: MobSF / iOS source
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      review: ${{ steps.count.outputs.review }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - id: count
+        run: |
+          bash scripts/security/mobsf.sh | tee -a "$GITHUB_STEP_SUMMARY" "$GITHUB_OUTPUT.tmp"
+          grep '^review=' "$GITHUB_OUTPUT.tmp" >> "$GITHUB_OUTPUT"
+
+  controls:
+    name: MASVS / review register and configuration
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      pending: ${{ steps.check.outputs.pending }}
+      endpoint: ${{ steps.check.outputs.endpoint }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - id: check
+        run: |
+          python3 -B scripts/security/test_counts.py
+          python3 scripts/security/masvs.py | tee -a "$GITHUB_STEP_SUMMARY" "$GITHUB_OUTPUT.tmp"
+          grep -E '^(pending|endpoint)=' "$GITHUB_OUTPUT.tmp" >> "$GITHUB_OUTPUT"
+
+  summary:
+    name: Security review summary
+    if: always()
+    needs: [swift, js, dependencies, mobile, controls]
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Summarize coverage separately from release readiness
+        env:
+          CHECKS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          jobs = json.loads(os.environ["CHECKS"])
+          lines = ["## CareLoop security baseline", "", "| Source | Results to review |", "| --- | ---: |"]
+          incomplete = False
+          hold = False
+          for key, name in (("swift", "CodeQL Swift"), ("js", "CodeQL JavaScript"),
+                            ("dependencies", "OSV advisory IDs"), ("mobile", "MobSF high, warning and hotspot"),
+                            ("controls", "Open MASVS controls")):
+              job = jobs[key]
+              n = job.get("outputs", {}).get("pending" if key == "controls" else "review", "")
+              if job["result"] != "success" or not n.isdigit():
+                  n = "Incomplete"
+                  incomplete = True
+              elif int(n) > 0:
+                  hold = True
+              lines.append(f"| {name} | {n} |")
+          endpoint = jobs["controls"].get("outputs", {}).get("endpoint")
+          if endpoint != "review":
+              hold = True
+              lines.append("| Release API configuration | Hold |")
+          state = "HOLD" if hold or incomplete else "Requires release owner review"
+          lines.extend(["", f"**Release decision — {state}**", "",
+                        "Counts represent leads for review. See docs/CARELOOP_SECURITY.md for scope."])
+          print("\n".join(lines))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as report:
+              print("\n".join(lines), file=report)
+          if incomplete:
+              raise SystemExit("At least one required security check did not finish.")
+          PY

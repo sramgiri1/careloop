@@ -1,21 +1,30 @@
 // Sprint 2 backend tests — push notifications, scheduler rules, route contracts
 // Run: node --test test/sprint2.test.js
 
+import { randomUUID } from "node:crypto";
+const fixturePassword = randomUUID();
+const resetPassword = randomUUID();
+
 // Set env before any module-level reads (override shell env for isolation)
-process.env.AUTH_TOKEN_SECRET  = "test-auth-secret";
+// Keep active and lapsed StoreKit fixtures on the intended side of today's clock.
+function premiumDate(days) {
+  return new Date(Date.now() + days * 86_400_000);
+}
+
+process.env.AUTH_TOKEN_SECRET  = randomUUID();
 process.env.DISABLE_SCHEDULER = "true";
 process.env.RESEND_API_KEY     = "";   // force simulated email mode
 process.env.APNS_KEY_ID        = "";   // force simulated push mode
 process.env.APNS_TEAM_ID       = "";
 process.env.APNS_KEY            = "";
 process.env.GOOGLE_CLIENT_ID    = "google-client";
-process.env.GOOGLE_CLIENT_SECRET = "google-secret";
+process.env.GOOGLE_CLIENT_SECRET = randomUUID();
 process.env.FACEBOOK_APP_ID     = "facebook-app";
-process.env.FACEBOOK_APP_SECRET = "facebook-secret";
+process.env.FACEBOOK_APP_SECRET = randomUUID();
 process.env.APPLE_SERVICE_ID    = "com.careloop.web";
-process.env.APPLE_TEAM_ID       = "team123";
-process.env.APPLE_KEY_ID        = "key123";
-process.env.APPLE_PRIVATE_KEY   = "-----BEGIN PRIVATE KEY-----\\nTEST\\n-----END PRIVATE KEY-----";
+process.env.APPLE_TEAM_ID       = randomUUID();
+process.env.APPLE_KEY_ID        = randomUUID();
+process.env.APPLE_PRIVATE_KEY   = randomUUID();
 process.env.PUBLIC_API_BASE_URL = "http://localhost:3000";
 
 import { test, describe, before, after } from "node:test";
@@ -75,6 +84,7 @@ function buildDb(seed = {}) {
     tasks:      [...(seed.tasks      || [])],
     taskComments: [...(seed.taskComments || [])],
     reminders:  [...(seed.reminders  || [])],
+    receipts: [],
     events:     [...(seed.events     || [])],
   };
 
@@ -170,6 +180,11 @@ function buildDb(seed = {}) {
         };
         s.users.push(u);
         return u;
+      },
+      updateMany: async ({ where, data }) => {
+        const matches = s.users.filter(u => u.pushToken === where.pushToken && u.id !== where.id.not);
+        matches.forEach(u => Object.assign(u, data));
+        return { count: matches.length };
       },
       update: async ({ where, data: d }) => {
         const u = s.users.find((x) => x.id === where.id);
@@ -950,6 +965,7 @@ function buildDb(seed = {}) {
   }
 
   const txProxy = (s) => ({
+    agreementReceipt: { create: async ({ data }) => { s.receipts.push(data); return data; } },
     user:         userRepo(s),
     careCircle:   circleRepo(s),
     invitation:   invitationRepo(s),
@@ -1011,7 +1027,7 @@ describe("auth routes", () => {
       payload: {
         email: "New@Example.com",
         name: "New User",
-        password: "password123",
+        password: fixturePassword,
         acceptedTerms: true,
         termsVersion: ACTIVE_TERMS_VERSION,
       },
@@ -1021,6 +1037,8 @@ describe("auth routes", () => {
     assert.equal(body.user.email, "new@example.com");
     assert.equal(body.user.termsAcceptedVersion, ACTIVE_TERMS_VERSION);
     assert.ok(body.user.termsAcceptedAt);
+    assert.equal(app.db._s.receipts.length, 1);
+    assert.equal(app.db._s.receipts[0].userId, body.user.id);
     assert.equal(body.method, "PASSWORD");
     assert.ok(body.accessToken, "access token is returned");
     await app.close();
@@ -1031,7 +1049,7 @@ describe("auth routes", () => {
     const res = await app.inject({
       method: "POST",
       url: "/auth/signup",
-      payload: { email: "no-terms@example.com", name: "No Terms", password: "password123" },
+      payload: { email: "no-terms@example.com", name: "No Terms", password: fixturePassword },
     });
     assert.equal(res.statusCode, 400);
     assert.match(res.json().error, /Terms and conditions/);
@@ -1046,7 +1064,7 @@ describe("auth routes", () => {
       payload: {
         email: "old-terms@example.com",
         name: "Old Terms",
-        password: "password123",
+        password: fixturePassword,
         acceptedTerms: true,
         termsVersion: "careloop-terms-2025-01-01",
       },
@@ -1058,12 +1076,12 @@ describe("auth routes", () => {
 
   test("POST /auth/login rejects wrong password", async () => {
     const app = await buildApp(buildDb({
-      users: [{ id: "u1", email: "a@test.com", name: "Alice", passwordHash: hashPassword("password123") }],
+      users: [{ id: "u1", email: "a@test.com", name: "Alice", passwordHash: hashPassword(fixturePassword) }],
     }));
     const res = await app.inject({
       method: "POST",
       url: "/auth/login",
-      payload: { email: "a@test.com", password: "wrongpass" },
+      payload: { email: "a@test.com", password: randomUUID() },
     });
     assert.equal(res.statusCode, 401);
     await app.close();
@@ -1071,12 +1089,12 @@ describe("auth routes", () => {
 
   test("POST /auth/login returns the matching user", async () => {
     const app = await buildApp(buildDb({
-      users: [{ id: "u1", email: "a@test.com", name: "Alice", passwordHash: hashPassword("password123") }],
+      users: [{ id: "u1", email: "a@test.com", name: "Alice", passwordHash: hashPassword(fixturePassword) }],
     }));
     const res = await app.inject({
       method: "POST",
       url: "/auth/login",
-      payload: { email: "A@Test.com", password: "password123" },
+      payload: { email: "A@Test.com", password: fixturePassword },
     });
     assert.equal(res.statusCode, 200);
     const body = res.json();
@@ -1197,7 +1215,7 @@ describe("auth routes", () => {
 
   test("POST /auth/login includes pending invitations for the authenticated email", async () => {
     const app = await buildApp(buildDb({
-      users: [{ id: "u1", email: "member@test.com", name: "Member", passwordHash: hashPassword("password123") }],
+      users: [{ id: "u1", email: "member@test.com", name: "Member", passwordHash: hashPassword(fixturePassword) }],
       circles: [{ id: "c1", name: "Alpha", recipientName: "Bob", archiveAfterDays: 7 }],
       invitations: [{
         id: "i1",
@@ -1216,7 +1234,7 @@ describe("auth routes", () => {
     const res = await app.inject({
       method: "POST",
       url: "/auth/login",
-      payload: { email: "member@test.com", password: "password123" },
+      payload: { email: "member@test.com", password: fixturePassword },
     });
     assert.equal(res.statusCode, 200);
     const body = res.json();
@@ -1227,7 +1245,7 @@ describe("auth routes", () => {
 
   test("POST /auth/logout revokes the current bearer token version", async () => {
     const app = await buildApp(buildDb({
-      users: [{ id: "u1", email: "logout@test.com", name: "Logout User", passwordHash: hashPassword("password123"), authVersion: 0 }],
+      users: [{ id: "u1", email: "logout@test.com", name: "Logout User", passwordHash: hashPassword(fixturePassword), authVersion: 0 }],
     }));
     const token = await issueAccessToken({ id: "u1", email: "logout@test.com", name: "Logout User", authVersion: 0 });
     const headers = {
@@ -1277,7 +1295,7 @@ describe("auth routes", () => {
 
   test("forgot password request stores a reset code and returns debugCode in local dev", async () => {
     const app = await buildApp(buildDb({
-      users: [{ id: "u1", email: "reset@test.com", name: "Reset User", passwordHash: hashPassword("password123") }],
+      users: [{ id: "u1", email: "reset@test.com", name: "Reset User", passwordHash: hashPassword(fixturePassword) }],
     }));
     const res = await app.inject({
       method: "POST",
@@ -1294,7 +1312,7 @@ describe("auth routes", () => {
 
   test("forgot password verify/reset updates password", async () => {
     const db = buildDb({
-      users: [{ id: "u1", email: "reset@test.com", name: "Reset User", passwordHash: hashPassword("password123") }],
+      users: [{ id: "u1", email: "reset@test.com", name: "Reset User", passwordHash: hashPassword(fixturePassword) }],
     });
     const app = await buildApp(db);
     const request = await app.inject({
@@ -1312,14 +1330,14 @@ describe("auth routes", () => {
     const reset = await app.inject({
       method: "POST",
       url: "/auth/forgot-password/reset",
-      payload: { email: "reset@test.com", code, password: "newpassword1" },
+      payload: { email: "reset@test.com", code, password: resetPassword },
     });
     assert.equal(reset.statusCode, 200);
 
     const login = await app.inject({
       method: "POST",
       url: "/auth/login",
-      payload: { email: "reset@test.com", password: "newpassword1" },
+      payload: { email: "reset@test.com", password: resetPassword },
     });
     assert.equal(login.statusCode, 200);
     await app.close();
@@ -1327,14 +1345,14 @@ describe("auth routes", () => {
 
   test("forgot password reset revokes previously issued access tokens", async () => {
     const db = buildDb({
-      users: [{ id: "u1", email: "reset2@test.com", name: "Reset User", passwordHash: hashPassword("password123"), authVersion: 0 }],
+      users: [{ id: "u1", email: "reset2@test.com", name: "Reset User", passwordHash: hashPassword(fixturePassword), authVersion: 0 }],
     });
     const app = await buildApp(db);
 
     const login = await app.inject({
       method: "POST",
       url: "/auth/login",
-      payload: { email: "reset2@test.com", password: "password123" },
+      payload: { email: "reset2@test.com", password: fixturePassword },
     });
     assert.equal(login.statusCode, 200);
     const oldToken = login.json().accessToken;
@@ -1349,7 +1367,7 @@ describe("auth routes", () => {
     const reset = await app.inject({
       method: "POST",
       url: "/auth/forgot-password/reset",
-      payload: { email: "reset2@test.com", code, password: "newpassword1" },
+      payload: { email: "reset2@test.com", code, password: resetPassword },
     });
     assert.equal(reset.statusCode, 200);
 
@@ -1363,7 +1381,7 @@ describe("auth routes", () => {
     const freshLogin = await app.inject({
       method: "POST",
       url: "/auth/login",
-      payload: { email: "reset2@test.com", password: "newpassword1" },
+      payload: { email: "reset2@test.com", password: resetPassword },
     });
     assert.equal(freshLogin.statusCode, 200);
     await app.close();
@@ -1374,11 +1392,19 @@ describe("auth routes", () => {
 // push.js — deliverTaskNotification
 // ═══════════════════════════════════════════════════════════════════════════════
 
+function deliveryFixture(seed = {}) {
+  return buildDb({
+    circles: [{ id: "c1", recipientName: "Fixture" }],
+    members: (seed.users ?? []).map(user => ({ id: "m"+user.id, userId: user.id, role: "ADMIN", circleId: "c1" })),
+    ...seed,
+  });
+}
+
 describe("deliverTaskNotification", () => {
-  const task = { id: "t1", title: "Give meds", circle: { name: "Smith Family" } };
+  const task = { id: "t1", title: "Give meds", circleId: "c1", recipientId: "cr1", circle: { name: "Smith Family" } };
 
   test("returns NONE — user not found", async () => {
-    const db = buildDb();
+    const db = deliveryFixture();
     const r = await deliverTaskNotification({ db, userId: "ghost", task, type: "reminder" });
     assert.equal(r.delivered, false);
     assert.equal(r.channel, "NONE");
@@ -1386,14 +1412,14 @@ describe("deliverTaskNotification", () => {
   });
 
   test("returns NONE — user has no push token and no email", async () => {
-    const db = buildDb({ users: [{ id: "u1", name: "A", email: null, pushToken: null }] });
+    const db = deliveryFixture({ users: [{ id: "u1", name: "A", email: null, pushToken: null }] });
     const r = await deliverTaskNotification({ db, userId: "u1", task, type: "reminder" });
     assert.equal(r.delivered, false);
     assert.equal(r.channel, "NONE");
   });
 
   test("simulates PUSH — user has push token, APNs not configured", async () => {
-    const db = buildDb({ users: [{ id: "u1", name: "A", email: "a@t.com", pushToken: "tok123" }] });
+    const db = deliveryFixture({ users: [{ id: "u1", name: "A", email: "a@t.com", pushToken: randomUUID() }] });
     const r = await deliverTaskNotification({ db, userId: "u1", task, type: "reminder" });
     assert.equal(r.simulated, true);
     assert.equal(r.channel, "PUSH");
@@ -1401,7 +1427,7 @@ describe("deliverTaskNotification", () => {
   });
 
   test("simulates EMAIL fallback — no push token, RESEND not configured", async () => {
-    const db = buildDb({ users: [{ id: "u1", name: "A", email: "a@t.com", pushToken: null }] });
+    const db = deliveryFixture({ users: [{ id: "u1", name: "A", email: "a@t.com", pushToken: null }] });
     const r = await deliverTaskNotification({ db, userId: "u1", task, type: "reminder" });
     assert.equal(r.delivered, true);
     assert.equal(r.simulated, true);
@@ -1409,26 +1435,26 @@ describe("deliverTaskNotification", () => {
   });
 
   test("uses escalation content type without crashing", async () => {
-    const db = buildDb({ users: [{ id: "u1", name: "A", email: null, pushToken: "tok" }] });
+    const db = deliveryFixture({ users: [{ id: "u1", name: "A", email: null, pushToken: "tok" }] });
     const r = await deliverTaskNotification({ db, userId: "u1", task, type: "escalation" });
     assert.equal(r.channel, "PUSH");
     assert.equal(r.simulated, true);
   });
 
   test("uses assignment content type without crashing", async () => {
-    const db = buildDb({ users: [{ id: "u1", name: "A", email: null, pushToken: "tok" }] });
+    const db = deliveryFixture({ users: [{ id: "u1", name: "A", email: null, pushToken: "tok" }] });
     const r = await deliverTaskNotification({ db, userId: "u1", task, type: "assignment" });
     assert.equal(r.channel, "PUSH");
     assert.equal(r.simulated, true);
   });
 
   test("respects task assignment and escalation notification preferences", async () => {
-    const db = buildDb({
+    const db = deliveryFixture({
       users: [{
         id: "u1",
         name: "A",
         email: "a@t.com",
-        pushToken: "tok123",
+        pushToken: randomUUID(),
         notifAssignments: false,
         notifEscalations: false,
       }],
@@ -2356,7 +2382,7 @@ describe("circle membership management", () => {
       payload: {
         email: "admin@careloop.test",
         name: "Admin User",
-        password: "password123",
+        password: fixturePassword,
         acceptedTerms: true,
         termsVersion: ACTIVE_TERMS_VERSION,
       },
@@ -2370,7 +2396,7 @@ describe("circle membership management", () => {
       payload: {
         email: "invitee@careloop.test",
         name: "Invitee User",
-        password: "password123",
+        password: fixturePassword,
         acceptedTerms: true,
         termsVersion: ACTIVE_TERMS_VERSION,
       },
@@ -2384,7 +2410,7 @@ describe("circle membership management", () => {
       payload: {
         email: "joiner@careloop.test",
         name: "Joiner User",
-        password: "password123",
+        password: fixturePassword,
         acceptedTerms: true,
         termsVersion: ACTIVE_TERMS_VERSION,
       },
@@ -2471,7 +2497,7 @@ describe("circle membership management", () => {
 
   test("simulates 50 users through receiver activation invites tasks snooze completion and deletion", async () => {
     const app = await buildApp(buildDb());
-    const password = "password123";
+    const password = fixturePassword;
     const accounts = [];
 
     const headersFor = (auth) => ({
@@ -2689,7 +2715,7 @@ describe("circle membership management", () => {
 
   test("isolates one account across multiple circles with different roles", async () => {
     const app = await buildApp(buildDb());
-    const password = "password123";
+    const password = fixturePassword;
     const signups = {};
     const headersFor = (auth) => ({
       authorization: `Bearer ${auth.accessToken}`,
@@ -3044,8 +3070,8 @@ describe("circle membership management", () => {
         recipientId: "cr1",
         status: "ACTIVE",
         source: "APP_STORE",
-        startsAt: new Date("2026-04-01T00:00:00.000Z"),
-        expiresAt: new Date("2026-07-01T00:00:00.000Z"),
+        startsAt: premiumDate(-7),
+        expiresAt: premiumDate(30),
         appleOriginalTransactionId: "otx-add-receiver",
         appleProductId: "com.careloop.ios.premium.monthly",
         purchasedById: "u1",
@@ -3311,7 +3337,7 @@ describe("sendReminderNotifications", () => {
   const task = { id: "t1", title: "Meds", circleId: "c1", recipientId: "cr1", circle: { id: "c1", name: "Circle" } };
 
   test("delivers to all user IDs and returns one result per user", async () => {
-    const db = buildDb({
+    const db = deliveryFixture({
       users: [
         { id: "u1", name: "Alice", email: "a@t.com", pushToken: null },
         { id: "u2", name: "Bob",   email: "b@t.com", pushToken: null },
@@ -3322,21 +3348,35 @@ describe("sendReminderNotifications", () => {
     assert.ok(results.every((r) => r.simulated === true), "all simulated (no RESEND key)");
   });
 
+  test("a queued reminder is suppressed after the caregiver loses access", async () => {
+    const db = deliveryFixture({
+      users: [{ id:"u1", name:"Fixture", pushToken:randomUUID() }],
+      members: [{ id:"m1", userId:"u1", role:"MEMBER", circleId:"c1" }],
+      recipientAccesses: [{ memberId:"m1", recipientId:"cr1", revokedAt:new Date() }],
+    });
+    const [blocked] = await sendReminderNotifications({ db, task:{ ...task, assigneeId:"u1" }, type:"reminder", userIds:["u1"] });
+    assert.equal(blocked.reason, "access_removed");
+    assert.equal(blocked.payload, undefined);
+    db._s.recipientAccesses[0].revokedAt = null;
+    const [permitted] = await sendReminderNotifications({ db, task:{ ...task, assigneeId:"u1" }, type:"reminder", userIds:["u1"] });
+    assert.equal(permitted.channel, "PUSH");
+  });
+
   test("handles empty userIds array", async () => {
-    const db = buildDb();
+    const db = deliveryFixture();
     const results = await sendReminderNotifications({ db, task, type: "reminder", userIds: [] });
     assert.equal(results.length, 0);
   });
 
   test("returns NONE for users with no contact info", async () => {
-    const db = buildDb({ users: [{ id: "u1", name: "Ghost", email: null, pushToken: null }] });
+    const db = deliveryFixture({ users: [{ id: "u1", name: "Ghost", email: null, pushToken: null }] });
     const results = await sendReminderNotifications({ db, task, type: "reminder", userIds: ["u1"] });
     assert.equal(results[0].channel, "NONE");
     assert.equal(results[0].delivered, false);
   });
 
   test("push reminder payload includes task, circle, and care receiver ids for deep links", async () => {
-    const db = buildDb({ users: [{ id: "u1", name: "Alice", email: "a@t.com", pushToken: "device-token" }] });
+    const db = deliveryFixture({ users: [{ id: "u1", name: "Alice", email: "a@t.com", pushToken: "device-token" }] });
     const results = await sendReminderNotifications({ db, task, type: "reminder", userIds: ["u1"] });
     assert.equal(results[0].channel, "PUSH");
     assert.equal(results[0].simulated, true);
@@ -3439,6 +3479,17 @@ describe("PATCH /users/:id/push-token", () => {
     });
     const user = db._s.users.find((u) => u.id === "u1");
     assert.equal(user.pushToken, "stored-token");
+  });
+
+  test("a device change clears the old account and resets detailed previews", async () => {
+    db._s.users.push({ id: "past", name: "Previous", pushToken: "shared", notificationPreview: "detailed" });
+    const result = await app.inject({ method: "PATCH", url: "/users/u1/push-token",
+      headers: HDR, payload: { pushToken: "shared" } });
+    assert.equal(result.statusCode, 200);
+    assert.equal(result.json().notificationPreview, "private");
+    const prior = db._s.users.find(u => u.id === "past");
+    assert.equal(prior.pushToken, null);
+    assert.equal(prior.notificationPreview, "private");
   });
 
   test("returns 400 when pushToken is absent from body", async () => {
@@ -3748,8 +3799,8 @@ describe("receiver-scoped access control", () => {
           recipientId: "cr1",
           status: "ACTIVE",
           source: "APP_STORE",
-          startsAt: new Date("2026-04-01T00:00:00.000Z"),
-          expiresAt: new Date("2026-06-01T00:00:00.000Z"),
+          startsAt: premiumDate(-7),
+          expiresAt: premiumDate(30),
           appleOriginalTransactionId: "otx-premium-cr1",
           appleProductId: "com.careloop.ios.premium.yearly",
           purchasedById: "u1",
@@ -4226,7 +4277,7 @@ describe("receiver-scoped access control", () => {
       payload: {
         userId: "u1",
         source: "APP_STORE",
-        expiresAt: "2026-06-01T00:00:00.000Z",
+        expiresAt: premiumDate(30).toISOString(),
         appleOriginalTransactionId: "otx-premium-cr2",
         appleProductId: "com.careloop.ios.premium.monthly",
       },
@@ -4362,7 +4413,7 @@ describe("receiver-scoped access control", () => {
           userId: "u1",
           source: "APP_STORE",
           status,
-          expiresAt: "2026-07-01T00:00:00.000Z",
+          expiresAt: premiumDate(30).toISOString(),
           appleOriginalTransactionId: `otx-${status.toLowerCase()}`,
           appleProductId: "com.careloop.ios.premium.monthly",
         },
@@ -4457,7 +4508,7 @@ describe("receiver-scoped access control", () => {
       payload: {
         userId: "u1",
         source: "APP_STORE",
-        expiresAt: "2026-01-01T00:00:00.000Z",
+        expiresAt: premiumDate(-7).toISOString(),
         appleOriginalTransactionId: "otx-expired-cr2",
         appleProductId: "com.careloop.ios.premium.monthly",
       },
@@ -4683,8 +4734,8 @@ describe("POST /circles/:circleId/tasks — Reminder creation", () => {
         recipientId: "cr1",
         status: "ACTIVE",
         source: "APP_STORE",
-        startsAt: new Date("2026-04-01T00:00:00.000Z"),
-        expiresAt: new Date("2026-06-01T00:00:00.000Z"),
+        startsAt: premiumDate(-7),
+        expiresAt: premiumDate(30),
         appleOriginalTransactionId: "otx-reminders",
         appleProductId: "com.careloop.ios.premium.monthly",
         purchasedById: "u1",
@@ -5110,8 +5161,8 @@ describe("GET /circles/:id/insights/completion", () => {
           recipientId: "cr1",
           status: "ACTIVE",
           source: "APP_STORE",
-          startsAt: new Date("2026-04-01T00:00:00.000Z"),
-          expiresAt: new Date("2026-06-01T00:00:00.000Z"),
+          startsAt: premiumDate(-7),
+          expiresAt: premiumDate(30),
           appleOriginalTransactionId: "otx-insights-1",
           appleProductId: "com.careloop.ios.premium.monthly",
           purchasedById: "u1",
@@ -5123,8 +5174,8 @@ describe("GET /circles/:id/insights/completion", () => {
           recipientId: "cr2",
           status: "ACTIVE",
           source: "APP_STORE",
-          startsAt: new Date("2026-04-01T00:00:00.000Z"),
-          expiresAt: new Date("2026-06-01T00:00:00.000Z"),
+          startsAt: premiumDate(-7),
+          expiresAt: premiumDate(30),
           appleOriginalTransactionId: "otx-insights-2",
           appleProductId: "com.careloop.ios.premium.monthly",
           purchasedById: "u1",

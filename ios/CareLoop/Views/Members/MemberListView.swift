@@ -11,12 +11,12 @@ struct MemberListView: View {
     @State private var recipientAccessByMemberId: [String: [RecipientAccessSummary]] = [:]
     @State private var selectedCaregiverForAccess: CircleMember?
 
-    private let blue = Color(red: 0.13, green: 0.56, blue: 0.87)
-    private let teal = Color(red: 0.16, green: 0.80, blue: 0.72)
-    private let rose = Color(red: 0.85, green: 0.30, blue: 0.50)
-    private let dark = Color(red: 0.10, green: 0.16, blue: 0.24)
-    private let mid = Color(red: 0.43, green: 0.50, blue: 0.60)
-    private let bg = Color(red: 0.95, green: 0.96, blue: 0.99)
+    private let blue = CareTheme.accent
+    private let teal = CareTheme.accent
+    private let rose = Color(uiColor: .systemPink)
+    private let dark = Color.primary
+    private let mid = Color.secondary
+    private let bg = CareTheme.background
 
     private var members: [CircleMember] {
         (appState.activeCircle?.members ?? []).sorted { lhs, rhs in
@@ -151,7 +151,7 @@ struct MemberListView: View {
             }
         }
         .padding(18)
-        .background(Color.white, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(CareTheme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .shadow(color: .black.opacity(0.05), radius: 8, x: 0, y: 3)
     }
 
@@ -311,7 +311,7 @@ struct MemberListView: View {
             accessory()
         }
         .padding(18)
-        .background(Color.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(CareTheme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .shadow(color: .black.opacity(0.04), radius: 6, x: 0, y: 2)
     }
 

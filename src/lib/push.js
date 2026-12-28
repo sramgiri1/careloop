@@ -1,5 +1,7 @@
+import { alias, record } from "./audit.js";
+import { canViewTask } from "./access.js";
 import crypto from "crypto";
-import https from "https";
+import http2 from "node:http2";
 import { Resend } from "resend";
 
 const APNS_KEY_ID = process.env.APNS_KEY_ID || "";
@@ -34,7 +36,7 @@ function createApnsJwt() {
   const signer = crypto.createSign("sha256");
   signer.update(unsigned);
   signer.end();
-  const signature = signer.sign(APNS_KEY);
+  const signature = signer.sign({ key: APNS_KEY, dsaEncoding: "ieee-p1363" });
   cachedApnsIssuedAt = now;
   cachedApnsToken = `${unsigned}.${base64url(signature)}`;
   return cachedApnsToken;
@@ -46,43 +48,36 @@ function taskNotificationContent(type, taskTitle, extra) {
       return {
         title: "New CareLoop task",
         body: `You were assigned: ${taskTitle}`,
-        emailSubject: `Assigned in CareLoop: ${taskTitle}`,
       };
     case "recipientAssignment":
       return {
         title: "A care reminder was set for you",
         body: taskTitle,
-        emailSubject: `Care reminder: ${taskTitle}`,
       };
     case "recipientReminder":
       return {
         title: "Care reminder",
         body: taskTitle,
-        emailSubject: `Care reminder: ${taskTitle}`,
       };
     case "escalation":
       return {
         title: "Task still needs attention",
         body: `${taskTitle} is still not done.`,
-        emailSubject: `Escalation in CareLoop: ${taskTitle}`,
       };
     case "taskCompletedForRecipient":
       return {
         title: "Care task completed",
         body: `${extra ?? "Your caregiver"} completed: ${taskTitle}`,
-        emailSubject: `CareLoop: "${taskTitle}" was completed`,
       };
     case "recipientCompletedTask":
       return {
         title: `${extra ?? "Care receiver"} completed a task`,
         body: taskTitle,
-        emailSubject: `${extra ?? "Care receiver"} completed: ${taskTitle}`,
       };
     default:
       return {
         title: "Task reminder",
         body: `${taskTitle} is due soon.`,
-        emailSubject: `Reminder from CareLoop: ${taskTitle}`,
       };
   }
 }
@@ -92,47 +87,38 @@ async function sendApns({ pushToken, payload }) {
     return { delivered: false, simulated: true, channel: "PUSH", reason: "apns_not_configured", payload };
   }
 
-  const body = JSON.stringify(payload);
-  const token = createApnsJwt();
-
   return new Promise((resolve) => {
-    const req = https.request(
-      {
-        hostname: APNS_HOST,
-        path: `/3/device/${pushToken}`,
-        method: "POST",
-        headers: {
-          authorization: `bearer ${token}`,
-          "apns-topic": APNS_TOPIC,
-          "content-type": "application/json",
-          "content-length": Buffer.byteLength(body),
-        },
-      },
-      (res) => {
-        const chunks = [];
-        res.on("data", (chunk) => chunks.push(chunk));
-        res.on("end", () => {
-          const responseBody = Buffer.concat(chunks).toString("utf8");
-          if (res.statusCode && res.statusCode >= 200 && res.statusCode < 300) {
-            resolve({ delivered: true, channel: "PUSH", statusCode: res.statusCode, responseBody });
-            return;
-          }
-          resolve({
-            delivered: false,
-            channel: "PUSH",
-            statusCode: res.statusCode ?? 500,
-            responseBody,
-            reason: "apns_request_failed",
-          });
-        });
-      }
-    );
-
-    req.on("error", (error) => {
-      resolve({ delivered: false, channel: "PUSH", reason: error.message });
-    });
-    req.write(body);
-    req.end();
+    let client;
+    const finish = (result) => {
+      clearTimeout(timer);
+      client?.destroy();
+      resolve({ channel: "PUSH", ...result });
+    };
+    const failed = () => finish({ delivered: false, reason: "apns_request_failed" });
+    const timer = setTimeout(failed, 10000);
+    try {
+      const token = createApnsJwt();
+      client = http2.connect("https://" + APNS_HOST);
+      client.on("error", failed);
+      const stream = client.request({
+        ":method": "POST",
+        ":path": "/3/device/" + encodeURIComponent(pushToken),
+        authorization: "bearer " + token,
+        "apns-topic": APNS_TOPIC,
+        "apns-push-type": "alert",
+        "content-type": "application/json"
+      });
+      let statusCode, responseBody = "";
+      stream.on("error", failed);
+      stream.on("response", headers => { statusCode = headers[":status"]; });
+      stream.setEncoding("utf8");
+      stream.on("data", chunk => { responseBody += chunk; });
+      stream.on("end", () => finish({
+        delivered: statusCode === 200, statusCode, responseBody,
+        ...(statusCode === 200 ? {} : { reason: "apns_request_failed" })
+      }));
+      stream.end(JSON.stringify(payload));
+    } catch { failed(); }
   });
 }
 
@@ -149,31 +135,76 @@ async function sendEmail({ to, subject, html }) {
     subject,
     html,
   });
+  if (result.error || !result.data?.id) {
+    return { delivered:false, channel:"EMAIL", reason:"provider_rejected" };
+  }
+  return { delivered:true, channel:"EMAIL", messageId:result.data.id };
+}
+
+export function taskPushPayload(user, userId, task, type, extra) {
+  const content = taskNotificationContent(type, task.title, extra);
+  const detailed = user.notificationPreview === "detailed";
+  const balanced = user.notificationPreview === "balanced";
+  const completed = type === "taskCompletedForRecipient" || type === "recipientCompletedTask";
+  const taskAlert = !completed && task.assigneeId === userId && detailed;
+  const circle = task.circleId ?? task.circle?.id;
   return {
-    delivered: true,
-    channel: "EMAIL",
-    messageId: result.data?.id ?? result.id ?? null,
+    aps: {
+      alert: detailed ? { title: content.title, body: content.body } : {
+        title: balanced ? (completed ? "Task completed" : "Care reminder") : "CareLoop",
+        body: "Open CareLoop to review an update."
+      },
+      sound: "default",
+      category: taskAlert ? (task.dueAt ? "CARE_DUE" : "CARE_TASK") : "CARE_VIEW",
+      "thread-id": circle || "careloop"
+    },
+    userId,
+    issuedAt: Date.now(),
+    taskId: task.id,
+    circleId: task.circleId ?? task.circle?.id ?? null,
+    recipientId: task.recipientId ?? task.recipient?.id ?? null,
+    type,
   };
 }
 
-function taskEmailHtml({ heading, taskTitle, body, circleName }) {
-  return `<!DOCTYPE html>
-<html lang="en">
-<body style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; color: #0f172a;">
-  <h2>${heading}</h2>
-  <p>${body}</p>
-  <p><strong>Task:</strong> ${taskTitle}</p>
-  <p><strong>Circle:</strong> ${circleName}</p>
-</body>
-</html>`;
+async function visibleAtDispatch(db, userId, task) {
+  const member = await db.circleMember.findUnique({
+    where:{userId_circleId:{userId,circleId:task.circleId}},
+  });
+  if (!member) return false;
+  if (!task.recipientId) return member.role === "ADMIN" || task.assigneeId === userId;
+  const receiver = await db.careRecipient.findFirst({
+    where:{id:task.recipientId,circleId:task.circleId},
+  });
+  if (!receiver) return false;
+  const [accessGrant] = member.role === "MEMBER" ? await db.careRecipientAccess.findMany({
+    where:{memberId:member.id,recipientId:receiver.id,revokedAt:null},
+  }) : [];
+  return canViewTask({member,userId,task,receiver,accessGrant});
 }
 
-export async function deliverTaskNotification({ db, userId, task, type, extra }) {
+export async function deliverTaskNotification(args) {
+  const {db, userId, task} = args;
   const user = await db.user.findUnique({ where: { id: userId } });
-  if (!user) {
+  if (!user || user.deletionRequestedAt) {
     return { delivered: false, channel: "NONE", reason: "user_not_found" };
   }
+  const attempt = crypto.randomUUID();
+  const scope = { circle:task.circleId, objectRef:alias("task",task.id) };
+  const facts = { attempt, recipient:alias("user",userId) };
+  if (!task.circleId || !await visibleAtDispatch(db,userId,task)) {
+    if (db.auditEntry) await record(db,"notification.suppressed","delivery",facts,{...scope,outcome:"denied"});
+    return { delivered:false, channel:"NONE", reason:"access_removed" };
+  }
+  if (db.auditEntry) await record(db,"notification.attempt","delivery",facts,scope);
+  const result = await dispatch(args, user);
+  const outcome = result.simulated ? "simulated" : result.delivered ? "provider_accepted" :
+    result.channel === "NONE" ? "suppressed" : "failed";
+  if (db.auditEntry) await record(db,"notification.result","delivery",{...facts,channel:result.channel},{...scope,outcome});
+  return result;
+}
 
+async function dispatch({ userId, task, type, extra }, user) {
   // "recipientReminder" is a time-based care reminder sent to the recipient — treated as an
   // assignment-type notification so it respects the recipient's notifAssignments preference.
   const isAssignmentType = type === "assignment" || type === "recipientAssignment" ||
@@ -185,17 +216,7 @@ export async function deliverTaskNotification({ db, userId, task, type, extra })
   if (isEscalationType && user.notifEscalations === false)
     return { delivered: false, channel: "NONE", reason: "notifications_disabled_by_user" };
 
-  const content = taskNotificationContent(type, task.title, extra);
-  const payload = {
-    aps: {
-      alert: { title: content.title, body: content.body },
-      sound: "default",
-    },
-    taskId: task.id,
-    circleId: task.circleId ?? task.circle?.id ?? null,
-    recipientId: task.recipientId ?? task.recipient?.id ?? null,
-    type,
-  };
+  const payload = taskPushPayload(user, userId, task, type, extra);
 
   if (user.pushToken) {
     const pushResult = await sendApns({ pushToken: user.pushToken, payload });
@@ -209,16 +230,13 @@ export async function deliverTaskNotification({ db, userId, task, type, extra })
   try {
     return await sendEmail({
       to: user.email,
-      subject: content.emailSubject,
-      html: taskEmailHtml({
-        heading: content.title,
-        taskTitle: task.title,
-        body: content.body,
-        circleName: task.circle?.name ?? "CareLoop",
-      }),
+      // A detailed lock-screen preference is not permission to send
+      // names or task contents through a separate email provider.
+      subject: "CareLoop update",
+      html: "<p>There is an update in your care circle. Open CareLoop to review it.</p>",
     });
-  } catch (error) {
-    return { delivered: false, channel: "EMAIL", reason: error.message };
+  } catch {
+    return { delivered: false, channel: "EMAIL", reason: "provider_unavailable" };
   }
 }
 
@@ -230,26 +248,8 @@ export async function sendReminderNotifications({ db, task, type, userIds }) {
   return deliveries;
 }
 
-function digestHtml({ userName, digestDate, dueToday, overdue, completedToday }) {
-  const section = (title, items) => `
-    <h3>${title}</h3>
-    ${items.length === 0 ? "<p>None</p>" : `<ul>${items.map((item) => `<li>${item.title}</li>`).join("")}</ul>`}
-  `;
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<body style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; color: #0f172a;">
-  <h2>CareLoop daily digest</h2>
-  <p>${userName}, here is your update for ${digestDate}.</p>
-  ${section("Due today", dueToday)}
-  ${section("Overdue", overdue)}
-  ${section("Completed today", completedToday)}
-</body>
-</html>`;
-}
-
-export async function sendDailyDigest({ user, dueToday, overdue, completedToday, digestDate }) {
-  if (user.notifDigest === false) {
+export async function sendDailyDigest({ user, dueToday, overdue, completedToday }) {
+  if (user.deletionRequestedAt || user.notifDigest === false) {
     return { delivered: false, channel: "NONE", reason: "notifications_disabled_by_user" };
   }
 
@@ -260,16 +260,12 @@ export async function sendDailyDigest({ user, dueToday, overdue, completedToday,
   try {
     return await sendEmail({
       to: user.email,
-      subject: `CareLoop digest for ${digestDate}`,
-      html: digestHtml({
-        userName: user.name,
-        digestDate,
-        dueToday,
-        overdue,
-        completedToday,
-      }),
+      subject: "CareLoop daily digest",
+      html: "<p>Open CareLoop for your latest plan.</p>" +
+        "<p>Upcoming or overdue tasks · " + dueToday.length +
+        "<br>Overdue · " + overdue.length + "<br>Completed today · " + completedToday.length + "</p>",
     });
-  } catch (error) {
-    return { delivered: false, channel: "EMAIL", reason: error.message };
+  } catch {
+    return { delivered: false, channel: "EMAIL", reason: "provider_unavailable" };
   }
 }

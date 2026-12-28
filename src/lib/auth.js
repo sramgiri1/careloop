@@ -63,6 +63,7 @@ export async function verifyAccessToken(token) {
 
   return {
     userId: payload.sub,
+    issuedAt: payload.iat,
     email: typeof payload.email === "string" ? normalizeEmail(payload.email) : null,
     name: typeof payload.name === "string" ? payload.name : null,
     tokenVersion: Number.isInteger(payload.ver) ? payload.ver : 0,
@@ -87,7 +88,7 @@ export function verifyPassword(password, passwordHash) {
 
 export function sanitizeUser(user) {
   if (!user) return user;
-  const { passwordHash, ...safe } = user;
+  const { passwordHash, deletionRequestedAt, ...safe } = user;
   return safe;
 }
 

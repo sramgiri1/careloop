@@ -16,17 +16,17 @@ struct TaskWeekdayPicker: View {
                 } label: {
                     Text(weekday.pillLabel)
                         .font(.system(size: 13, weight: .semibold, design: .rounded))
-                        .foregroundStyle(isSelected ? Color(red: 0.13, green: 0.56, blue: 0.87) : Color.primary)
+                        .foregroundStyle(isSelected ? CareTheme.accent : Color.primary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
                         .background(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(isSelected ? Color(red: 0.88, green: 0.95, blue: 1.0) : Color.white)
+                                .fill(isSelected ? CareTheme.accent.opacity(0.1) : CareTheme.card)
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .stroke(
-                                    isSelected ? Color(red: 0.13, green: 0.56, blue: 0.87) : Color(red: 0.84, green: 0.89, blue: 0.95),
+                                    isSelected ? CareTheme.accent : Color.secondary.opacity(0.25),
                                     lineWidth: 1.5
                                 )
                         )

@@ -1,3 +1,4 @@
+import { expireEvidence, recoverRevocations } from "../lib/audit.js";
 import cron from "node-cron";
 import { logEvent } from "../lib/roles.js";
 import { sendDailyDigest, sendReminderNotifications } from "../lib/push.js";
@@ -22,7 +23,12 @@ async function claimReminder(db, { id, fromStatus, toStatus }) {
 
 function deliveryFailed(delivery) {
   if (delivery.delivered || delivery.simulated) return false;
-  return delivery.reason !== "notifications_disabled_by_user";
+  return !["notifications_disabled_by_user", "access_removed"].includes(delivery.reason);
+}
+
+function deliveryStatus(deliveries, success) {
+  if (deliveries.some(result => result.delivered || result.simulated)) return success;
+  return deliveries.some(deliveryFailed) ? "FAILED" : "CANCELLED";
 }
 
 function deliverySummary(deliveries) {
@@ -36,7 +42,7 @@ function deliverySummary(deliveries) {
     if (delivery.channel) channels.add(delivery.channel);
     if (delivery.delivered) deliveredCount += 1;
     if (delivery.simulated) simulatedCount += 1;
-    if (delivery.reason === "notifications_disabled_by_user") blockedCount += 1;
+    if (["notifications_disabled_by_user", "access_removed"].includes(delivery.reason)) blockedCount += 1;
     if (deliveryFailed(delivery)) failedCount += 1;
   }
 
@@ -107,9 +113,8 @@ export async function processPendingReminders(db) {
       type: reminderType,
       userIds: [targetUserId],
     });
-    const failed = deliveries.some(deliveryFailed);
-    const status = failed ? "FAILED" : "SENT";
-    const sentAt = new Date();
+    const status = deliveryStatus(deliveries, "SENT");
+    const sentAt = status === "SENT" ? new Date() : null;
     await db.reminder.update({
       where: { id: reminder.id },
       data: {
@@ -117,13 +122,14 @@ export async function processPendingReminders(db) {
         sentAt,
         processingStartedAt: null,
         snoozedUntil: null,
-        escalationDueAt: failed ? null : new Date(sentAt.getTime() + ESCALATION_MINUTES * 60 * 1000),
+        escalationDueAt: !sentAt ? null : new Date(sentAt.getTime() + ESCALATION_MINUTES * 60 * 1000),
       },
     });
+    if (!sentAt) continue;
     await logEvent(db, {
       type: "REMINDER_SENT",
       circleId: reminder.task.circleId,
-      actorId: reminder.task.creatorId,
+      actorId: null,
       payload: {
         taskId: reminder.taskId,
         recipientId: reminder.task.recipientId ?? null,
@@ -183,9 +189,8 @@ export async function processEscalations(db) {
       type: "escalation",
       userIds,
     });
-    const failed = deliveries.some(deliveryFailed);
-    const status = failed ? "FAILED" : "ESCALATED";
-    const escalatedAt = new Date();
+    const status = deliveryStatus(deliveries, "ESCALATED");
+    const escalatedAt = status === "ESCALATED" ? new Date() : null;
     await db.reminder.update({
       where: { id: reminder.id },
       data: {
@@ -194,10 +199,11 @@ export async function processEscalations(db) {
         processingStartedAt: null,
       },
     });
+    if (!escalatedAt) continue;
     await logEvent(db, {
       type: "REMINDER_ESCALATED",
       circleId: reminder.task.circleId,
-      actorId: reminder.task.creatorId,
+      actorId: null,
       payload: {
         taskId: reminder.taskId,
         recipientId: reminder.task.recipientId ?? null,
@@ -218,7 +224,7 @@ export async function processDigests(db) {
 
   for (const user of users) {
     const timezone = user.timezone;
-    if (!timezone) continue;
+    if (!timezone || user.deletionRequestedAt) continue;
     if (user.notifDigest === false) continue;
     const now = userLocalParts(new Date(), timezone);
     if (now.hour !== DIGEST_HOUR) continue;
@@ -291,8 +297,8 @@ export async function processDigests(db) {
       await logEvent(db, {
         type: "DIGEST_SENT",
         circleId: memberships[0].circleId,
-        actorId: user.id,
-        payload: { date: now.date, messageId: digestResult.messageId ?? null, simulated: Boolean(digestResult.simulated) },
+        actorId: null,
+        payload: { date: now.date, simulated: Boolean(digestResult.simulated) },
       });
     }
   }
@@ -390,39 +396,47 @@ export function startScheduler(db, logger = console) {
   }
 
   const jobs = [
+    cron.schedule("*/5 * * * *", async () => {
+      try { await recoverRevocations(db); }
+      catch { logger.error?.("Audit recovery failed"); }
+    }),
+    cron.schedule("17 3 * * *", async () => {
+      try { await expireEvidence(db); }
+      catch { logger.error?.("Audit expiration failed"); }
+    }),
     cron.schedule("* * * * *", async () => {
       try {
         await processPendingReminders(db);
       } catch (error) {
-        logger.error?.({ error }, "processPendingReminders failed");
+        logger.error?.( "processPendingReminders failed");
       }
     }),
     cron.schedule("* * * * *", async () => {
       try {
         await processEscalations(db);
       } catch (error) {
-        logger.error?.({ error }, "processEscalations failed");
+        logger.error?.( "processEscalations failed");
       }
     }),
     cron.schedule("* * * * *", async () => {
       try {
         await processDigests(db);
       } catch (error) {
-        logger.error?.({ error }, "processDigests failed");
+        logger.error?.( "processDigests failed");
       }
     }),
     cron.schedule("0 * * * *", async () => {
       try {
         await processTaskArchiving(db);
       } catch (error) {
-        logger.error?.({ error }, "processTaskArchiving failed");
+        logger.error?.( "processTaskArchiving failed");
       }
     }),
     cron.schedule("0 * * * *", async () => {
       try {
         await processRecurringOccurrences(db);
       } catch (error) {
-        logger.error?.({ error }, "processRecurringOccurrences failed");
+        logger.error?.( "processRecurringOccurrences failed");
       }
     }),
   ];

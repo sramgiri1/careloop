@@ -189,6 +189,7 @@ export default async function circles(app) {
   function eventVisibleToMember(event, member, accessContext, visibleTaskIds) {
     if (isCareOrganizer(member)) return true;
     const payload = event.payload ?? {};
+    if (event.type.startsWith("RECIPIENT_ACCESS_")) return false;
     if (payload.taskId) return visibleTaskIds.has(payload.taskId);
     if (payload.recipientId && accessContext.recipientIds.has(payload.recipientId)) return true;
     return event.actorId === member.userId;
@@ -317,14 +318,14 @@ export default async function circles(app) {
   app.post("/circles", async (req, reply) => {
     const { name, recipientName, creatorId, archiveAfterDays } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
-    if (rejectUserMismatch(creatorId, authenticatedUserId, reply)) return;
+    if (!authenticatedUserId) return reply;
+    if (rejectUserMismatch(creatorId, authenticatedUserId, reply)) return reply;
     if (!name)
       return reply.code(400).send({ error: "name is required" });
 
     const creator = await db.user.findUnique({ where: { id: authenticatedUserId } });
     if (!creator) return reply.code(404).send({ error: "Creator user not found" });
-    if (!await ensureCircleCapacity(authenticatedUserId, reply)) return;
+    if (!await ensureCircleCapacity(authenticatedUserId, reply)) return reply;
 
     const normalizedDays = normalizedArchiveAfterDays(archiveAfterDays);
 
@@ -356,7 +357,7 @@ export default async function circles(app) {
   // GET /circles/:id
   app.get("/circles/:id", async (req, reply) => {
     const member = await assertRequestMember(db, req.params.id, req, reply);
-    if (!member) return;
+    if (!member) return reply;
     const circle = await db.careCircle.findUnique({
       where:   { id: req.params.id },
       include: circleInclude,
@@ -377,7 +378,7 @@ export default async function circles(app) {
     const recipientId = req.query?.recipientId || null;
     const periodDays = Number.isInteger(requestedDays) ? Math.min(30, Math.max(7, requestedDays)) : 7;
     const member = await assertRequestMember(db, req.params.id, req, reply);
-    if (!member) return;
+    if (!member) return reply;
     if (member.role === "RECIPIENT") {
       return reply.code(403).send({ error: "Care receivers cannot view progress insights" });
     }
@@ -636,9 +637,9 @@ export default async function circles(app) {
   app.patch("/circles/:id", async (req, reply) => {
     const { userId, name, recipientName, archiveAfterDays } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
-    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return;
-    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return;
+    if (!authenticatedUserId) return reply;
+    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return reply;
+    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return reply;
     const normalizedDays = normalizedArchiveAfterDays(archiveAfterDays);
 
     const circle = await db.$transaction(async (tx) => {
@@ -680,7 +681,7 @@ export default async function circles(app) {
   // GET /circles/:id/recipients — members can view recipients
   app.get("/circles/:id/recipients", async (req, reply) => {
     const member = await assertRequestMember(db, req.params.id, req, reply);
-    if (!member) return;
+    if (!member) return reply;
     const accessContext = await loadReceiverAccessContext(db, {
       circleId: req.params.id,
       member,
@@ -695,9 +696,9 @@ export default async function circles(app) {
   app.post("/circles/:id/recipients", async (req, reply) => {
     const { userId, name, relationship, notes, premiumIntent } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
-    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return;
-    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return;
+    if (!authenticatedUserId) return reply;
+    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return reply;
+    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return reply;
     if (!name?.trim()) {
       return reply.code(400).send({ error: "name is required" });
     }
@@ -732,7 +733,7 @@ export default async function circles(app) {
           type: "RECIPIENT_ADDED",
           circleId: req.params.id,
           actorId: authenticatedUserId,
-          payload: { recipientId: created.id, name: created.name },
+          payload: { recipientId: created.id },
         },
       });
       return created;
@@ -745,9 +746,9 @@ export default async function circles(app) {
   app.patch("/circles/:id/recipients/:recipientId", async (req, reply) => {
     const { userId, name, relationship, notes, isPrimary } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
-    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return;
-    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return;
+    if (!authenticatedUserId) return reply;
+    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return reply;
+    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return reply;
 
     const existing = await db.careRecipient.findFirst({
       where: { id: req.params.recipientId, circleId: req.params.id },
@@ -797,9 +798,9 @@ export default async function circles(app) {
   app.post("/circles/:id/recipients/:recipientId/proxy-activate", async (req, reply) => {
     const { userId, authorizationAttested, consentDocumentReference } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
-    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return;
-    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return;
+    if (!authenticatedUserId) return reply;
+    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return reply;
+    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return reply;
     if (authorizationAttested !== true) {
       return reply.code(400).send({ error: "Proxy activation requires explicit authorization attestation" });
     }
@@ -862,9 +863,9 @@ export default async function circles(app) {
       appleProductId,
     } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
-    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return;
-    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return;
+    if (!authenticatedUserId) return reply;
+    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return reply;
+    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return reply;
 
     const normalizedSource = source ?? "APP_STORE";
     if (!ENTITLEMENT_SOURCES.has(normalizedSource)) {
@@ -951,7 +952,6 @@ export default async function circles(app) {
           payload: {
             recipientId: recipient.id,
             entitlementStatus: verification.verified ? verification.transaction.status : normalizedStatus,
-            appleProductId: appleProductId ?? null,
             appStoreVerified: verification.verified === true,
           },
         },
@@ -969,9 +969,9 @@ export default async function circles(app) {
   // POST /circles/:id/recipients/:recipientId/premium-requests — caregivers can request organizer upgrade
   app.post("/circles/:id/recipients/:recipientId/premium-requests", async (req, reply) => {
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
+    if (!authenticatedUserId) return reply;
     const member = await assertRequestMember(db, req.params.id, req, reply);
-    if (!member) return;
+    if (!member) return reply;
     if (member.role !== "MEMBER") {
       return reply.code(403).send({ error: "Only caregivers can request a premium upgrade" });
     }
@@ -1025,7 +1025,7 @@ export default async function circles(app) {
 
   // GET /circles/:id/premium-requests — admins see collapsed recent request summaries
   app.get("/circles/:id/premium-requests", async (req, reply) => {
-    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return;
+    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return reply;
     const requests = await db.premiumUpgradeRequest.findMany({
       where: {
         circleId: req.params.id,
@@ -1044,9 +1044,9 @@ export default async function circles(app) {
   app.post("/circles/:id/recipients/reorder", async (req, reply) => {
     const { userId, recipientIds, primaryRecipientId } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
-    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return;
-    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return;
+    if (!authenticatedUserId) return reply;
+    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return reply;
+    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return reply;
     if (!Array.isArray(recipientIds) || recipientIds.length === 0) {
       return reply.code(400).send({ error: "recipientIds must be a non-empty array" });
     }
@@ -1104,9 +1104,9 @@ export default async function circles(app) {
   app.delete("/circles/:id/recipients/:recipientId", async (req, reply) => {
     const { userId } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
-    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return;
-    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return;
+    if (!authenticatedUserId) return reply;
+    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return reply;
+    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return reply;
 
     const recipient = await db.careRecipient.findFirst({
       where: { id: req.params.recipientId, circleId: req.params.id },
@@ -1162,9 +1162,9 @@ export default async function circles(app) {
   app.delete("/circles/:id", async (req, reply) => {
     const { userId } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
-    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return;
-    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return;
+    if (!authenticatedUserId) return reply;
+    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return reply;
+    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return reply;
 
     await db.careCircle.delete({ where: { id: req.params.id } });
     return reply.code(204).send();
@@ -1174,8 +1174,8 @@ export default async function circles(app) {
   app.delete("/circles/:id/members/me", async (req, reply) => {
     const { userId } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
-    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return;
+    if (!authenticatedUserId) return reply;
+    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return reply;
 
     const member = await db.circleMember.findUnique({
       where: { userId_circleId: { userId: authenticatedUserId, circleId: req.params.id } },
@@ -1207,8 +1207,8 @@ export default async function circles(app) {
   app.post("/circles/:id/members", async (req, reply) => {
     const { userId } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
-    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return;
+    if (!authenticatedUserId) return reply;
+    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return reply;
 
     const [user, circle] = await Promise.all([
       db.user.findUnique({ where: { id: authenticatedUserId } }),
@@ -1221,7 +1221,7 @@ export default async function circles(app) {
       where: { userId_circleId: { userId: authenticatedUserId, circleId: req.params.id } },
     });
     if (existing) return reply.code(409).send({ error: "User is already a member" });
-    if (!await ensureCircleCapacity(authenticatedUserId, reply)) return;
+    if (!await ensureCircleCapacity(authenticatedUserId, reply)) return reply;
 
     try {
       const member = await db.circleMember.create({
@@ -1238,7 +1238,7 @@ export default async function circles(app) {
 
   // GET /circles/:id/invitations — admin only
   app.get("/circles/:id/invitations", async (req, reply) => {
-    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return;
+    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return reply;
 
     const requestedStatus = String(req.query?.status ?? "PENDING").toUpperCase();
     const status = ["PENDING", "ACCEPTED", "DECLINED", "REVOKED", "EXPIRED"].includes(requestedStatus)
@@ -1259,9 +1259,9 @@ export default async function circles(app) {
   app.post("/circles/:id/members/invite", async (req, reply) => {
     const { userId, email, name, role, recipientId } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
-    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return;
-    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return;
+    if (!authenticatedUserId) return reply;
+    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return reply;
+    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return reply;
 
     const normalizedEmail = normalizeEmail(email);
     const normalizedRole = String(role ?? "MEMBER").toUpperCase();
@@ -1342,7 +1342,6 @@ export default async function circles(app) {
           actorId: authenticatedUserId,
           payload: {
             invitationId: created.id,
-            email: normalizedEmail,
             role: normalizedRole,
             recipientId: invitedRecipient?.id ?? null,
           },
@@ -1362,9 +1361,9 @@ export default async function circles(app) {
   app.post("/circles/:id/invitations/:inviteId/resend", async (req, reply) => {
     const { userId } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
-    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return;
-    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return;
+    if (!authenticatedUserId) return reply;
+    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return reply;
+    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return reply;
 
     const invitation = await db.invitation.findUnique({ where: { id: req.params.inviteId } });
     if (!invitation || invitation.circleId !== req.params.id) {
@@ -1387,7 +1386,6 @@ export default async function circles(app) {
           actorId: authenticatedUserId,
           payload: {
             invitationId: req.params.inviteId,
-            email: invitation.email,
             role: invitation.role,
             recipientId: invitation.recipientId ?? null,
             action: "RESENT",
@@ -1404,9 +1402,9 @@ export default async function circles(app) {
   app.delete("/circles/:id/invitations/:inviteId", async (req, reply) => {
     const { userId } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
-    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return;
-    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return;
+    if (!authenticatedUserId) return reply;
+    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return reply;
+    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return reply;
 
     const invitation = await db.invitation.findUnique({ where: { id: req.params.inviteId } });
     if (!invitation || invitation.circleId !== req.params.id) {
@@ -1443,9 +1441,9 @@ export default async function circles(app) {
   app.delete("/circles/:id/members/:memberId", async (req, reply) => {
     const { userId } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
-    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return;
-    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return;
+    if (!authenticatedUserId) return reply;
+    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return reply;
+    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return reply;
 
     const target = await db.circleMember.findUnique({ where: { id: req.params.memberId } });
     if (!target || target.circleId !== req.params.id)
@@ -1468,11 +1466,11 @@ export default async function circles(app) {
   app.patch("/circles/:id/members/:memberId/role", async (req, reply) => {
     const { userId, role } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
-    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return;
+    if (!authenticatedUserId) return reply;
+    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return reply;
     if (!role || !["ADMIN", "MEMBER"].includes(role))
       return reply.code(400).send({ error: "role must be ADMIN or MEMBER" });
-    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return;
+    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return reply;
 
     const target = await db.circleMember.findUnique({ where: { id: req.params.memberId } });
     if (!target || target.circleId !== req.params.id)
@@ -1501,9 +1499,9 @@ export default async function circles(app) {
 
   // GET /circles/:id/members/:memberId/recipient-access — admin only
   app.get("/circles/:id/members/:memberId/recipient-access", async (req, reply) => {
-    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return;
+    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return reply;
     const caregiver = await caregiverMemberOrReply(req.params.id, req.params.memberId, reply);
-    if (!caregiver) return;
+    if (!caregiver) return reply;
 
     const [recipients, grants] = await Promise.all([
       db.careRecipient.findMany({
@@ -1528,74 +1526,72 @@ export default async function circles(app) {
   app.put("/circles/:id/members/:memberId/recipient-access/:recipientId", async (req, reply) => {
     const { userId } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
-    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return;
-    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return;
+    if (!authenticatedUserId) return reply;
+    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return reply;
+    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return reply;
 
     const caregiver = await caregiverMemberOrReply(req.params.id, req.params.memberId, reply);
-    if (!caregiver) return;
+    if (!caregiver) return reply;
     const recipient = await db.careRecipient.findFirst({
       where: { id: req.params.recipientId, circleId: req.params.id },
       include: { entitlement: true },
     });
     if (!recipient) return reply.code(404).send({ error: "Care receiver not found" });
 
-    const [existingGrant] = await db.careRecipientAccess.findMany({
-      where: { memberId: caregiver.id, recipientId: recipient.id },
-    });
-    const caregiverLimit = maxCaregiversForReceiver(recipient.entitlement);
-    if (caregiverLimit !== null && (!existingGrant || existingGrant.revokedAt)) {
-      const activeGrantCount = await db.careRecipientAccess.count({
-        where: { recipientId: recipient.id, revokedAt: null },
+    const result = await db.$transaction(async tx => {
+      const current = await tx.careRecipient.findFirst({
+        where:{id:recipient.id,circleId:req.params.id}, include:{entitlement:true},
       });
-      if (activeGrantCount >= caregiverLimit) {
-        return reply.code(402).send({
-          error: "Upgrade this care receiver to unlock more caregiver access",
-          recipientId: recipient.id,
-        });
+      const admin = await tx.circleMember.findUnique({where:{userId_circleId:{
+        userId:authenticatedUserId,circleId:req.params.id,
+      }}});
+      const target = await tx.circleMember.findUnique({where:{id:caregiver.id}});
+      if (!current || admin?.role !== "ADMIN" || target?.role !== "MEMBER" ||
+          target.circleId !== req.params.id || current.caregiverSharingPaused) {
+        return {blocked:true};
       }
-    }
-    let grant;
-    if (existingGrant && !existingGrant.revokedAt) {
-      grant = existingGrant;
-    } else if (existingGrant) {
-      grant = await db.careRecipientAccess.update({
-        where: { id: existingGrant.id },
-        data: {
-          revokedAt: null,
-          grantedAt: new Date(),
-          grantedById: authenticatedUserId,
-        },
+      const [existingGrant] = await tx.careRecipientAccess.findMany({
+        where:{memberId:caregiver.id,recipientId:recipient.id},
       });
-    } else {
-      grant = await db.careRecipientAccess.create({
-        data: {
-          memberId: caregiver.id,
-          recipientId: recipient.id,
-          grantedById: authenticatedUserId,
-        },
-      });
-    }
-
-    await logEvent(db, {
-      type: "RECIPIENT_ACCESS_GRANTED",
-      circleId: req.params.id,
-      actorId: authenticatedUserId,
-      payload: { memberId: caregiver.id, recipientId: recipient.id },
+      if (existingGrant && !existingGrant.revokedAt) return existingGrant;
+      const limit = maxCaregiversForReceiver(current.entitlement);
+      if (limit !== null && await tx.careRecipientAccess.count({
+        where:{recipientId:recipient.id,revokedAt:null},
+      }) >= limit) return {limitReached:true};
+      const grant = existingGrant
+        ? await tx.careRecipientAccess.update({
+            where: { id: existingGrant.id, revokedAt: existingGrant.revokedAt },
+            data: {
+              revokedAt: null, grantedById: authenticatedUserId,
+              grantedAt: new Date(Math.max(Date.now(), new Date(existingGrant.grantedAt ?? 0).getTime() + 1)),
+            },
+          })
+        : await tx.careRecipientAccess.create({
+            data: { memberId: caregiver.id, recipientId: recipient.id, grantedById: authenticatedUserId },
+          });
+      await tx.event.create({ data: {
+        type: "RECIPIENT_ACCESS_GRANTED", circleId: req.params.id, actorId: authenticatedUserId,
+        payload: { memberId: caregiver.id, recipientId: recipient.id },
+      } });
+      return grant;
+    }, { isolationLevel: "Serializable" });
+    if (result.blocked) return reply.code(403).send({error:"Access is unavailable or sharing is paused."});
+    if (result.limitReached) return reply.code(402).send({
+      error:"Upgrade this care receiver to unlock more caregiver access", recipientId:recipient.id,
     });
-    return grant;
+    return result;
   });
 
   // DELETE /circles/:id/members/:memberId/recipient-access/:recipientId — admin only
   app.delete("/circles/:id/members/:memberId/recipient-access/:recipientId", async (req, reply) => {
     const { userId } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
-    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return;
-    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return;
+    if (!authenticatedUserId) return reply;
+    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return reply;
+    if (!await assertRequestAdmin(db, req.params.id, req, reply)) return reply;
 
     const caregiver = await caregiverMemberOrReply(req.params.id, req.params.memberId, reply);
-    if (!caregiver) return;
+    if (!caregiver) return reply;
     const recipient = await db.careRecipient.findFirst({
       where: { id: req.params.recipientId, circleId: req.params.id },
     });
@@ -1606,16 +1602,22 @@ export default async function circles(app) {
     });
     if (!existingGrant) return reply.code(404).send({ error: "Receiver access grant not found" });
 
-    await db.careRecipientAccess.update({
-      where: { id: existingGrant.id },
-      data: { revokedAt: new Date() },
-    });
-    await logEvent(db, {
-      type: "RECIPIENT_ACCESS_REVOKED",
-      circleId: req.params.id,
-      actorId: authenticatedUserId,
-      payload: { memberId: caregiver.id, recipientId: recipient.id },
-    });
+    try {
+      await db.$transaction(async tx => {
+        await tx.careRecipientAccess.update({
+          where: { id: existingGrant.id, revokedAt: null, grantedAt: existingGrant.grantedAt },
+          data: { revokedAt: new Date() },
+        });
+        await tx.event.create({ data: {
+          type: "RECIPIENT_ACCESS_REVOKED", circleId: req.params.id, actorId: authenticatedUserId,
+          payload: { memberId: caregiver.id, recipientId: recipient.id },
+        } });
+      }, { isolationLevel: "Serializable" });
+    } catch (error) {
+      if (!app.recoverRevoke || ["P2025","P2034"].includes(error.code)) throw error;
+      await app.recoverRevoke(authenticatedUserId, req.params.id, caregiver.id, recipient.id, existingGrant);
+      req.log.error("Revocation persisted to recovery queue");
+    }
     return reply.code(204).send();
   });
 
@@ -1623,14 +1625,14 @@ export default async function circles(app) {
   app.post("/invitations/:inviteId/accept", async (req, reply) => {
     const { userId } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
-    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return;
+    if (!authenticatedUserId) return reply;
+    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return reply;
 
     const [user, invitation] = await Promise.all([
       db.user.findUnique({ where: { id: authenticatedUserId } }),
       findInvitationOr404(req.params.inviteId, reply),
     ]);
-    if (!invitation) return;
+    if (!invitation) return reply;
     if (!user) return reply.code(404).send({ error: "User not found" });
     if (normalizeEmail(user.email) !== invitation.email) {
       return reply.code(403).send({ error: "Invitation email does not match the authenticated user" });
@@ -1651,7 +1653,7 @@ export default async function circles(app) {
       await db.$transaction((tx) => markInvitationExpired(tx, invitation));
       return reply.code(409).send({ error: "Invitation has expired" });
     }
-    if (!await ensureCircleCapacity(authenticatedUserId, reply)) return;
+    if (!await ensureCircleCapacity(authenticatedUserId, reply)) return reply;
 
     const member = await db.$transaction(async (tx) => {
       const created = await tx.circleMember.create({
@@ -1718,14 +1720,14 @@ export default async function circles(app) {
   app.post("/invitations/:inviteId/decline", async (req, reply) => {
     const { userId } = req.body ?? {};
     const authenticatedUserId = requireAuthenticatedUser(req, reply);
-    if (!authenticatedUserId) return;
-    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return;
+    if (!authenticatedUserId) return reply;
+    if (rejectUserMismatch(userId, authenticatedUserId, reply)) return reply;
 
     const [user, invitation] = await Promise.all([
       db.user.findUnique({ where: { id: authenticatedUserId } }),
       findInvitationOr404(req.params.inviteId, reply),
     ]);
-    if (!invitation) return;
+    if (!invitation) return reply;
     if (!user) return reply.code(404).send({ error: "User not found" });
     if (normalizeEmail(user.email) !== invitation.email) {
       return reply.code(403).send({ error: "Invitation email does not match the authenticated user" });
@@ -1760,7 +1762,7 @@ export default async function circles(app) {
   // GET /circles/:circleId/events
   app.get("/circles/:circleId/events", async (req, reply) => {
     const member = await assertRequestMember(db, req.params.circleId, req, reply);
-    if (!member) return;
+    if (!member) return reply;
     const pagination = parseCursorPagination(req.query);
     const eventWindow = pagination.enabled ? prismaCursorWindow(pagination, isCareOrganizer(member) ? 1 : 4) : { take: 100 };
     const [events, tasks, accessContext] = await Promise.all([
