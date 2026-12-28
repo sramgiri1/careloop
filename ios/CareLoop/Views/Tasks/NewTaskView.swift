@@ -73,79 +73,88 @@ struct NewTaskView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 10) {
-                    titleCard
-                    TaskModeControl(mode: $taskMode)
-                    if taskMode == .once {
-                        TaskDueFields(hasDue: $hasDue, day: $dueDate, time: $dueTime)
-                    } else if recurrenceLocked {
-                        premiumLockCard
-                    } else {
-                        TaskRepeatFields(
-                            frequency: $freq, interval: $customInterval, weekdays: $weekdays,
-                            start: $startDate, time: $startTime, hasEnd: $recurrenceHasEnd, end: $endsAt
-                        )
-                    }
+            taskForm
+                .toolbar { taskToolbar }
+                .alert(item: $review, content: reviewAlert)
+                .onChange(of: freq)      { _ in seedWeekdayIfNeeded() }
+                .onChange(of: startDate) { _ in seedWeekdayIfNeeded() }
+                .onChange(of: recipientId) { _ in syncAssigneeSelection() }
+                .sheet(item: $paywallRecipient) { recipient in
+                    PaywallView(circleId: circleId, recipient: recipient)
+                }
+        }
+    }
 
-                    if activeRecipients.count == 1, let chosen = activeRecipients.first {
-                        LabeledContent("For", value: chosen.name)
-                            .font(.subheadline.weight(.medium))
-                            .padding(.horizontal, 12)
-                    } else {
-                        recipientCard
-                    }
-                    if !activeRecipients.isEmpty && !availableAssignees.isEmpty { assigneeCard }
-                    TaskExtraFields(priority: $priority, notes: $notes)
-                    if let error {
-                        Text(error)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 4)
-                    }
-                    Spacer(minLength: 32)
+    private var taskForm: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 10) {
+                titleCard
+                TaskModeControl(mode: $taskMode)
+                if taskMode == .once {
+                    TaskDueFields(hasDue: $hasDue, day: $dueDate, time: $dueTime)
+                } else if recurrenceLocked {
+                    premiumLockCard
+                } else {
+                    TaskRepeatFields(
+                        frequency: $freq, interval: $customInterval, weekdays: $weekdays,
+                        start: $startDate, time: $startTime, hasEnd: $recurrenceHasEnd, end: $endsAt
+                    )
                 }
-                .padding(.top, 14)
-                .padding(.horizontal, 16)
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .background(bg.ignoresSafeArea())
-            .navigationTitle("New Task")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+
+                if activeRecipients.count == 1, let chosen = activeRecipients.first {
+                    LabeledContent("For", value: chosen.name)
+                        .font(.subheadline.weight(.medium))
+                        .padding(.horizontal, 12)
+                } else {
+                    recipientCard
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    if loading {
-                        ProgressView().scaleEffect(0.8)
-                    } else {
-                        Button(plannerReview ? "Review" : "Add") {
-                            Task { if plannerReview { await preview() } else { await save() } }
-                        }
-                            .fontWeight(.semibold)
-                            .accessibilityIdentifier("new-task-submit-button")
-                            .disabled(cannotSave)
-                    }
+                if !activeRecipients.isEmpty && !availableAssignees.isEmpty { assigneeCard }
+                TaskExtraFields(priority: $priority, notes: $notes)
+                if let error {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 4)
                 }
+                Spacer(minLength: 32)
             }
-            .alert(item: $review) { value in
-                Alert(title: Text("Create circle task?"),
-                      message: Text(title + "\n" + (selectedRecipientModel?.name ?? "") +
-                        "\nTask and entered notes visible to " + value.audience.joined(separator: ", ") +
-                        ". Access can change. The title may appear in circle activity and notifications. Your private question stays on this device."),
-                      primaryButton: .default(Text("Create task")) {
-                        Task { await save(revision: value.revision) }
-                      }, secondaryButton: .cancel())
-            }
-            .onChange(of: freq)      { _ in seedWeekdayIfNeeded() }
-            .onChange(of: startDate) { _ in seedWeekdayIfNeeded() }
-            .onChange(of: recipientId) { _ in syncAssigneeSelection() }
-            .sheet(item: $paywallRecipient) { recipient in
-                PaywallView(circleId: circleId, recipient: recipient)
+            .padding(.top, 14)
+            .padding(.horizontal, 16)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(bg.ignoresSafeArea())
+        .navigationTitle("New Task")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ToolbarContentBuilder
+    private var taskToolbar: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) {
+            Button("Cancel") { dismiss() }
+        }
+        ToolbarItem(placement: .confirmationAction) {
+            if loading {
+                ProgressView().scaleEffect(0.8)
+            } else {
+                Button(plannerReview ? "Review" : "Add") {
+                    Task { if plannerReview { await preview() } else { await save() } }
+                }
+                    .fontWeight(.semibold)
+                    .accessibilityIdentifier("new-task-submit-button")
+                    .disabled(cannotSave)
             }
         }
+    }
+
+    private func reviewAlert(_ value: TaskReview) -> Alert {
+        let receiver = selectedRecipientModel?.name ?? ""
+        let audience = value.audience.joined(separator: ", ")
+        let message = "\(title)\n\(receiver)\nTask and entered notes visible to \(audience). Access can change. The title may appear in circle activity and notifications. Your private question stays on this device."
+        return Alert(title: Text("Create circle task?"), message: Text(message),
+                     primaryButton: .default(Text("Create task")) {
+                         Task { await save(revision: value.revision) }
+                     }, secondaryButton: .cancel())
     }
 
     // MARK: – Title card
