@@ -108,8 +108,8 @@ export function passwordResetMinutes() {
   return PASSWORD_RESET_MINUTES;
 }
 
-function localFallbackAllowed() {
-  return process.env.NODE_ENV !== "production";
+export function localFallbackAllowed() {
+  return process.env.NODE_ENV === "test";
 }
 
 function signStatePayload(serialized) {

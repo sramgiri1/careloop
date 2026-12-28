@@ -13,6 +13,7 @@ function premiumDate(days) {
 
 process.env.NODE_ENV = "test";
 process.env.AUTH_TOKEN_SECRET  = randomUUID();
+process.env.NODE_ENV = "test";
 process.env.DISABLE_SCHEDULER = "true";
 process.env.RESEND_API_KEY     = "";   // force simulated email mode
 process.env.APNS_KEY_ID        = "";   // force simulated push mode
@@ -1111,6 +1112,35 @@ describe("auth routes", () => {
     assert.equal(body.method, "PASSWORD");
     assert.ok(body.accessToken, "access token is returned");
     await app.close();
+  });
+
+  test("social sign-in cannot silently link an existing password account", async t => {
+    const email = "same@example.invalid";
+    const db = buildDb({ users: [{ id:"u", email, passwordHash:hashPassword(fixturePassword) }] });
+    const app = await buildApp(db);
+    t.after(() => app.close());
+    const response = await app.inject({ method:"POST", url:"/auth/social",
+      payload:{provider:"GOOGLE", providerUserId:"other", email, acceptedTerms:true, termsVersion:ACTIVE_TERMS_VERSION} });
+    assert.equal(response.statusCode, 409);
+    assert.equal(db._s.identities.length, 0);
+    assert.equal(response.json().accessToken, undefined);
+  });
+
+  test("unset and staging environments never return synthetic credentials", async t => {
+    const email = "safe@example.invalid";
+    const app = await buildApp(buildDb({ users: [{ id:"u", email }] }));
+    t.after(() => app.close());
+    const previous = process.env.NODE_ENV;
+    try {
+      for (const environment of [undefined, "staging", "development"]) {
+        if (environment) process.env.NODE_ENV = environment;
+        else delete process.env.NODE_ENV;
+        await assert.rejects(resolveSocialProfile("GOOGLE", {providerUserId:"synthetic", email}));
+        const result = await app.inject({ method:"POST", url:"/auth/forgot-password/request", payload:{email} });
+        assert.equal(result.statusCode, 200);
+        assert.equal(result.json().debugCode, undefined);
+      }
+    } finally { process.env.NODE_ENV = previous; }
   });
 
   test("POST /auth/social creates a user and identity from local fallback payload", async () => {

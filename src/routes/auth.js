@@ -6,6 +6,7 @@ import {
   exchangeOAuthCode,
   generateNumericCode,
   hashPassword,
+  localFallbackAllowed,
   hashValue,
   issueAccessToken,
   normalizeAuthProvider,
@@ -190,7 +191,7 @@ export default async function authRoutes(app) {
     if (!userId) {
       const existingUser = await db.user.findUnique({ where: { email: resolved.email } });
       if (existingUser) {
-        userId = existingUser.id;
+        return reply.code(409).send({ error: "Sign in with your original method before linking another provider." });
       } else {
         const termsAcceptance = termsAcceptanceFromPayload(req.body);
         if (!termsAcceptance) {
@@ -208,7 +209,7 @@ export default async function authRoutes(app) {
     auditPrincipal(userId);
     const account = await db.user.findUnique({ where: { id: userId } });
     if (!account || account.deletionRequestedAt) return reply.code(403).send({ error: "Account unavailable" });
-    await db.authIdentity.upsert({
+    const bound = await db.authIdentity.upsert({
       where: {
         provider_providerUserId: {
           provider: normalizedProvider,
@@ -218,7 +219,6 @@ export default async function authRoutes(app) {
       update: {
         providerEmail: resolved.email || null,
         providerName: resolved.name || null,
-        userId,
       },
       create: {
         provider: normalizedProvider,
@@ -229,6 +229,7 @@ export default async function authRoutes(app) {
       },
     });
 
+    if (bound.userId !== userId) return reply.code(409).send({ error: "Sign-in identity changed" });
     return reply.send(await authResponse(db, normalizedProvider, userId));
   });
 
@@ -278,7 +279,7 @@ export default async function authRoutes(app) {
     return reply.send({
       sent: true,
       expiresInMinutes: passwordResetMinutes(),
-      debugCode: resend || process.env.NODE_ENV === "production" ? undefined : code,
+      debugCode: resend || !localFallbackAllowed() ? undefined : code,
     });
   });
 
