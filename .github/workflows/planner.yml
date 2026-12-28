@@ -10,8 +10,9 @@ concurrency:
   cancel-in-progress: true
 jobs:
   ios:
-    runs-on: macos-15-intel
-    timeout-minutes: 60
+    # Intel Homebrew built the dependency chain from source for 57 minutes.
+    runs-on: macos-26
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,7 +28,7 @@ jobs:
       - name: Prepare local PostgreSQL binaries
         run: |
           if [[ ! -x "$(brew --prefix)/opt/postgresql@16/bin/initdb" ]]; then
-            HOMEBREW_NO_AUTO_UPDATE=1 brew install postgresql@16
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install --force-bottle postgresql@16
           fi
       - run: bash scripts/planner-regression.sh
       - uses: actions/upload-artifact@v4
@@ -103,7 +104,7 @@ jobs:
       - if: always()
         run: npm run check:ios-release-hygiene
   release:
-    runs-on: macos-15-intel
+    runs-on: macos-26
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -118,12 +119,16 @@ jobs:
           test -d "$CARELOOP_RELEASE_APP_PATH"
           npm run check:ios-release-artifact
   visual:
-    runs-on: macos-15-intel
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        viewport: [compact, standard, large, ipad]
+        include:
+          - { viewport: compact, runner: macos-15-intel }
+          - { viewport: standard, runner: macos-26 }
+          - { viewport: large, runner: macos-15-intel }
+          - { viewport: ipad, runner: macos-26 }
     steps:
       - uses: actions/checkout@v4
         with:
