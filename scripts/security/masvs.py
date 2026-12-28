@@ -43,7 +43,7 @@ def review():
     configurations = {}
     for block in project.split("isa = XCBuildConfiguration;")[1:]:
         settings, _, tail = block.partition("};")
-        if "PRODUCT_BUNDLE_IDENTIFIER = com.careloop.ios;" not in settings:
+        if "CODE_SIGN_ENTITLEMENTS = CareLoop/CareLoop.entitlements;" not in settings:
             continue
         name = re.search(r"name = (Debug|Release);", tail)
         origin = re.search(r'CARELOOP_API_BASE_URL = "([^"]+)";', settings)
