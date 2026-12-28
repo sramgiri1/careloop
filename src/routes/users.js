@@ -57,10 +57,13 @@ export default async function users(app) {
 
   app.patch("/users/:id/push-token", async (req, reply) => {
     if (!assertSelf(req, req.params.id, reply)) return reply;
-    const { pushToken } = req.body ?? {};
-    if (typeof pushToken !== "string" || !pushToken.trim() || pushToken.length > 512)
+    const token = req.body?.pushToken;
+    if (typeof token !== "string" || !token || token.trim() !== token || token.length > 512)
       return reply.code(400).send({ error: "pushToken required" });
+    const pushToken = /^[a-f0-9]+$/i.test(token) ? token.toLowerCase() : token;
     const user = await db.$transaction(async tx => {
+      // Serialize claims even when there is no previous owner to row-lock.
+      await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${pushToken}, 1))`;
       // A shared phone must stop receiving the previous account's notifications.
       await tx.user.updateMany({
         where: { pushToken, id: { not: req.params.id } },

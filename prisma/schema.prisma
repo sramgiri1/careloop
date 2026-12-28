@@ -14,7 +14,7 @@ model User {
   phone                String?
   passwordHash         String?
   authVersion          Int       @default(0)
-  pushToken            String?
+  pushToken            String?   @unique
   timezone             String?
   notifAssignments     Boolean   @default(true)
   notifEscalations     Boolean   @default(true)

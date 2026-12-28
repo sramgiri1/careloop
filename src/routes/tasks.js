@@ -24,7 +24,7 @@ import {
 import { receiverEntitlementCapabilities } from "../lib/entitlements.js";
 
 const taskInclude = {
-  assignee: { select: { id: true, email: true, name: true, phone: true, pushToken: true, timezone: true } },
+  assignee: { select: { id: true, email: true, name: true, phone: true, timezone: true } },
   completedBy: { select: { id: true, name: true, email: true } },
   recipient: { select: { id: true, name: true, relationship: true, notes: true, isPrimary: true, sortOrder: true } },
   circle: { select: { id: true, name: true } },
@@ -276,7 +276,7 @@ export default async function tasks(app) {
     if (assigneeId) {
       const assigneeMember = await tx.circleMember.findUnique({
         where: { userId_circleId: { userId: assigneeId, circleId } },
-        include: { user: true },
+        include: { user: { select: { name: true } } },
       });
       if (assigneeMember?.role === "RECIPIENT" && assigneeMember.user) {
         return (await tx.careRecipient.create({
