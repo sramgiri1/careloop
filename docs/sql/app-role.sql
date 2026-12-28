@@ -49,4 +49,5 @@ GRANT SELECT (id, "requestedAt", remaining, status) ON "DeletionCase" TO careloo
 GRANT SELECT, UPDATE ON "DeletionCase" TO careloop_operator;
 GRANT SELECT, DELETE ON "User", "TaskComment", "Event", "Invitation" TO careloop_operator;
 GRANT SELECT ON "CircleMember", "CareRecipient", "Task" TO careloop_operator;
-GRANT UPDATE ("assigneeId", "completedById") ON "Task" TO careloop_operator;
+-- Prisma also writes the modification timestamp when clearing a user reference.
+GRANT UPDATE ("assigneeId", "completedById", "updatedAt") ON "Task" TO careloop_operator;

@@ -65,6 +65,13 @@ END $$;
 DELETE FROM "PasswordResetCode" WHERE "expiresAt" < now() OR "consumedAt" IS NOT NULL;
 RESET ROLE;
 SET LOCAL ROLE careloop_operator;
+DO $$
+BEGIN
+  IF has_column_privilege(current_user, '"Task"', 'title', 'UPDATE')
+     OR has_table_privilege(current_user, '"Task"', 'DELETE,TRUNCATE') THEN
+    RAISE EXCEPTION 'operator could rewrite or delete tasks';
+  END IF;
+END $$;
 UPDATE "DeletionCase" SET status = 'COMPLETE', "accountId" = NULL,
   "completedAt" = CURRENT_TIMESTAMP - interval '2 days', "expiresAt" = CURRENT_TIMESTAMP - interval '1 day'
   WHERE id = 'pending-test';
