@@ -1,17 +1,27 @@
 {
-  "updatedAt": "2026-12-27T16:35:00-05:00",
+  "updatedAt": "2026-12-28T07:01:17-05:00",
   "integrationBranch": "work/careloop-e",
-  "integrationCommit": "e3040fac02f110e971c0c52d591d7e9ca43097a4",
-  "scannedCommit": "e28d43874decfc305c467bca0dcbd4b15c2bec09",
+  "integrationCommit": "f8fe811bf59c920dc49eecec0ffe2d223cc66a1e",
+  "scannedCommit": "f8fe811bf59c920dc49eecec0ffe2d223cc66a1e",
   "releaseDecision": "HOLD",
-  "ownerVerified": {
-    "postgres": "196/196 PASS",
+  "runs": {
+    "planner": "https://github.com/sramgiri1/careloop/actions/runs/52290348089",
+    "security": "https://github.com/sramgiri1/careloop/actions/runs/52290348052"
+  },
+  "checks": {
+    "postgres": "200/200 PASS, 0 skipped",
     "schema": "PASS",
-    "unsignedIosRelease": "PASS",
-    "releaseHygiene": "PASS",
-    "osv": "0 advisories",
-    "codeqlJavascript": "46 open",
+    "syntheticRestore": "PASS",
+    "restrictedPrismaLogins": "4/4 exercised PASS",
+    "releaseSourceHygiene": "PASS",
+    "osv": "0 npm advisories",
+    "codeqlJavascript": "0 rate limiting, 1 password hashing, 0 other",
     "mobsf": "2 high, 3 warning, 1 informational",
-    "masvs": "24 open"
+    "masvs": "24 open",
+    "unsignedIosRelease": "QUEUED",
+    "iosRegression": "QUEUED",
+    "visualCompact": "QUEUED",
+    "visualStandard": "QUEUED",
+    "codeqlSwift": "QUEUED"
   }
 }

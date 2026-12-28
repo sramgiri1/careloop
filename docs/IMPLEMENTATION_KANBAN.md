@@ -1,8 +1,8 @@
 # CareLoop Implementation Kanban
 
-**Updated December 27, 2026** · **Release on hold**
+**Updated December 28, 2026** · **Release on hold**
 
-Start with the [current agent handoff](AGENT_HANDOFF.md) for the integrated planner, validated commit, open checks and five independent assignments. The phase inventory below predates the integrated planner. Verify each older card against the existing app before starting work.
+Use the [integration status](INTEGRATION_STATUS.md) and [test results](TEST_EXECUTION_STATUS.md) on `work/careloop-e`. The phase inventory below predates the integrated planner. Verify each older card against the existing app before starting work.
 
 This board tracks CareLoop app work only. It mirrors the PRD implementation phases and must be updated whenever a subphase moves state.
 
@@ -18,7 +18,7 @@ A card can move to `Done` only when all of these are true:
 
 ## In Progress
 
-**J4 · Partially implemented, verification open.** Versioned agreement receipts, audit records, sharing pause, limited export and a deletion request workflow are in the integrated app. Release still depends on security review, deletion and recovery evidence, device checks and policy approval. Assign work through the [handoff](AGENT_HANDOFF.md). No agent is assigned by this entry.
+**J4 · Partially implemented, verification open.** Versioned agreement receipts, audit records, sharing pause, limited export and a deletion request workflow are in the integrated app. Release still depends on security review, deletion and recovery evidence, device checks and policy approval. The disposable PostgreSQL upgrade, access checks and synthetic restore passed. See [remaining work](AGENT_DEPENDENCIES.md) for the integrated handoff.
 
 ## Ready
 

@@ -1,5 +1,8 @@
 # Agent A — API security triage
 
+**Integration update · December 28, 2026.** The one-hop proxy guidance below is historical. Current code ignores forwarded addresses unless the upstream IPs are explicitly listed in `TRUSTED_PROXY_ADDRESSES`. Validate the actual network path and header rewriting before configuring it. See the [latest scan results](CODEQL_RECONCILIATION.md).
+
+
 **Assignment:** A · API security
 **Base SHA:** ae06d103f40753b174292eb19c730b60adaaa4e0
 **Branch:** work/careloop-a

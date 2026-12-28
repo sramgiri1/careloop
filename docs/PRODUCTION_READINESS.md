@@ -2,9 +2,13 @@
 
 This document tracks the concrete path from local app readiness to production launch. Medication-specific product work remains on hold until product, legal, and liability approval.
 
-## Release on hold · December 27, 2026
+## Release on hold · December 28, 2026
 
-Use the [agent handoff](AGENT_HANDOFF.md) for current CI evidence, responsibilities and open release gates. The [audit runbook](AUDIT_OPERATIONS.md) and [security register](CARELOOP_SECURITY.md) define the required operational checks. Work in the existing integrated planner.
+Use the [integration status](INTEGRATION_STATUS.md) for current CI evidence, responsibilities and open release gates. The [audit runbook](AUDIT_OPERATIONS.md) and [security register](CARELOOP_SECURITY.md) define the required operational checks. Work in the existing integrated planner.
+
+## Database startup
+
+Keep the hosted services off during development. When a release is authorized, apply and verify migrations first with `npm run migrate:deploy` in a separate migration job using the migration credential. Stop rollout on failure. `npm start` generates Prisma and runs the API without applying schema changes. The API and maintenance credentials must identify distinct users on the same database host, port, database and schema. Set `DATABASE_URL` and `MAINTENANCE_DATABASE_URL` with TLS for remote connections. See the [audit runbook](AUDIT_OPERATIONS.md) for role restrictions and production secrets. Local `npm run dev` retains its existing development migration step.
 
 ## Existing infrastructure
 

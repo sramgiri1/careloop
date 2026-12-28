@@ -1,12 +1,20 @@
 # CareLoop agent handoff
 
+**December 28, 2026 · Central integration branch `work/careloop-e` · HOLD**
+
+Start from the [integration status](INTEGRATION_STATUS.md), [test results](TEST_EXECUTION_STATUS.md) and [remaining work](AGENT_DEPENDENCIES.md). A through D have been integrated on E. Preserve subsequent work on E. Leave hosting disabled and use synthetic data. Review the [current runbook](AUDIT_OPERATIONS.md) for role and migration changes.
+
+## Archived initial assignments
+
+The December 27 instructions below describe the original branch split and its historical evidence. Do not recreate those branches.
+
 **Release on hold** · December 27, 2026, 12:22 PM Eastern · [Code reviewed at 6fea467](https://github.com/sramgiri1/careloop/commit/6fea4670639f73193bdc3a39238ed2e58072d72c)
 
 Use the existing iOS app, widget, API, Prisma history and test suites on `codex/integrated-planner`. Keep the current UI and navigation. Do not export a second app, start from the historical schema commit or create a parallel audit system.
 
-## Start here
+## Original start point
 
-All five assignments are **unassigned**. Give each agent one letter and a separate checkout. A through D can begin independently. E coordinates integration and can collect CI evidence immediately. Use the same handoff commit for all agents.
+All five assignments were initially unassigned. Give each agent one letter and a separate checkout. A through D can begin independently. E coordinates integration and can collect CI evidence immediately. Use the same handoff commit for all agents.
 
 ```sh
 git fetch origin codex/integrated-planner

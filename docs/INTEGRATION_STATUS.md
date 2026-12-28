@@ -1,16 +1,13 @@
 # CareLoop integration status
 
-**Updated:** 2026-12-27 16:35 PM Eastern
-**Integration commit:** `e3040fac02f110e971c0c52d591d7e9ca43097a4`
-**Scanned commit:** `e28d43874decfc305c467bca0dcbd4b15c2bec09`
-**Release:** HOLD
+**December 28, 2026 · work/careloop-e · application f8fe811 · release HOLD**
 
-| Agent | Status | Note |
+Use the [test ledger](TEST_EXECUTION_STATUS.md) for the exact revision, results and live run links. The [defect register](DEFECT_REGISTER.md) records work that is still open. No production deployment or cloud activation.
+
+| Area | Integrated work | Verification left |
 | --- | --- | --- |
-| A | IN_PROGRESS | Reconciled 43 original JS findings against 46 latest. Scanner still open. |
-| B | IN_PROGRESS | HTTPS policy integrated. MobSF details not available. No simulator screenshots. |
-| C | READY_FOR_INTEGRATION | Export and deletion guards reviewed. External erasure remains pending by design. |
-| D | IN_PROGRESS | Purge scheduled. Role separation and restore not verified. |
-| E | IN_PROGRESS | Trackers reconciled to owner-verified Actions results. |
-
-Agents are not complete because their branches were integrated.
+| A · API | Compatible Fastify plugin and startup regression, explicit trusted proxy addresses and production key checks | Reconcile the remaining scanner result and verify actual routing before deployment. |
+| B · iOS | Task metadata compilation fix, large-text layouts, activity summary and People shortcuts | Review fresh simulator captures and signed-device behavior. |
+| C · Privacy | Export selection and membership tests, confirmation and deletion guards | Independently verify processor actions and retention policy. |
+| D · Audit | Hourly purge, separate maintenance connection, restricted role tests and synthetic restore | Verify deployed identity separation and real recovery procedures. |
+| E · Integration | PostgreSQL tests and restore rehearsal in CI, same-branch superseded planner runs cancelled | Finish the [release checklist](RELEASE_READINESS.md). |
