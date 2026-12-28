@@ -4,6 +4,7 @@ import { assertRequestMember, logEvent, requireAuthenticatedUser } from "../lib/
 import { deliverTaskNotification } from "../lib/push.js";
 import {
   isRecurringTask,
+  lockRecurringSeries,
   isTerminalTaskStatus,
   nextDueAtForTask,
   normalizeRecurrenceInput,
@@ -585,6 +586,7 @@ export default async function tasks(app) {
     let updated;
     try {
       updated = await db.$transaction(async (tx) => {
+        if (task.seriesId) await lockRecurringSeries(tx, task.seriesId);
         const assignmentContext = await assignmentContextForMember(
           tx,
           req.params.circleId,

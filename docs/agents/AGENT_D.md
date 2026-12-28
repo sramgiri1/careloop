@@ -1,31 +1,19 @@
-# Agent D — Database, Audit and Reliability Engineer
+# Agent D — Database, audit and scheduler
 
-- **Assignment:** Scheduler, retention, audit and database reliability
-- **Current branch:** `work/careloop-d`
-- **Base commit:** `dfba54cca39c0b17a7b86e24e5c1ed96fef6bf26`
-- **Latest verified commit:** `445dacb94db8845099448cb8c0a8452ec9f1905b`
-- **Current phase:** READY_FOR_INTEGRATION
-- **Last updated:** 2026-12-27 15:40 PM Eastern
+## Development rehearsal on 2026-12-28
 
-## Completed
+The integration work began at `97c619f`. The initial disposable PostgreSQL 16.16 fixture passed 200 tests. A subsequent 208-test run passed the tests but failed the separate restore rehearsal when Prisma lacked permission on CareEvent. After the operator received column access to the appointment ID and creator membership, the rehearsal passed on `e29e57c` with the scheduler and verifier changes in this commit.
 
-- Integrated `purgeExpiredResetCodes` into the existing scheduler
-- Hourly schedule at minute 0
-- Privacy-safe log of deletion count only
-- Failure propagation covered
+- Generated Prisma, pushed the historical schema from `4348de2` into a new database and applied six subsequent SQL migrations. Prisma found no schema difference.
+- Ran 210 tests in 16 suites with database tests enabled. All 210 passed with zero skips or cancellations. Overlap tests include a mocked email transport. No external delivery was enabled.
+- Verified the SQL roles on the original and restored databases. A custom-format dump and restore preserved the audit count of 67. The local test reproduced the localhost Actions service layout with a fresh cluster and the restore script's CI flag. This was local execution.
+- The restored API started with listening disabled, answered a health request and identified its connection as careloop_app. Separate Prisma logins exercised transaction rollback, expired reset-code cleanup, concurrent and repeated recovery yielding a single receipt, reviewer lookup, evidence expiry and operator database erasure. PROCESSORS, BACKUPS and RESPONSE stayed pending.
+- Use the PostgreSQL job in `.github/workflows/planner.yml` to repeat the rehearsal. Keep migration credentials separate. Railway's npm start path generates Prisma without running migrations. Run migrations first with the migration role.
 
-## Remaining
+## Scheduler behavior and limits
 
-- Disposable PostgreSQL validation
-- Broader audit inventory
-- Duplicate-worker claim for the purge is not required because `deleteMany` is idempotent; concurrent runs are safe
+Recurring completion and catch-up share a transaction-scoped PostgreSQL lock per series. The scheduler rereads the seed and preserves the receiver on generated tasks. Archive writes still target unarchived completed records and repeated runs preserve the original archive time.
 
-## Tests
+Digest workers claim a unique user and local date before dispatch. Existing rows are considered complete. An unfinished claim can be retried after five minutes within the configured digest hour. Each attempt uses the same provider idempotency key and rebuilds counts from currently visible tasks. A provider may reject changed content on a retry. Check outstanding claims after the delivery window before considering any manual action. Do not replay uncertain deliveries without provider evidence.
 
-- `test/retention-scheduler.test.js`: 2/2
-- `test/retention.test.js`: 6/6
-- Integrated spot check on E: 13/13 for rate-limit and retention files
-
-## Integration recommendation
-
-READY_FOR_INTEGRATION. Integrated into `work/careloop-e` at `0a4e954`.
+Reminder completion requires the original claim timestamp and status. After fifteen minutes, abandoned delivery and escalation claims become FAILED. This avoids automatic replay when delivery is unknown. Review failures against provider evidence. External delivery, hosted recovery, operational monitoring and approved retention settings remain release dependencies.

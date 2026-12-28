@@ -29,11 +29,14 @@ ALTER ROLE careloop_scheduler LOGIN PASSWORD :'scheduler';
 `,
 });
 
-function client(role) {
+function addressFor(role) {
   const address = new URL(url);
   address.username = "careloop_" + role;
   address.password = logins[role];
-  return new PrismaClient({ datasourceUrl: address.href });
+  return address.href;
+}
+function client(role) {
+  return new PrismaClient({ datasourceUrl: addressFor(role) });
 }
 const api = client("app"), reviewer = client("reviewer"), operator = client("operator"), jobs = client("scheduler");
 try {
@@ -42,7 +45,26 @@ try {
     assert.equal(row.login, "careloop_" + role);
     assert.equal(row.db, "planner_restore");
   }
+  process.env.CARELOOP_SKIP_LISTEN = "1";
+  process.env.DATABASE_URL = addressFor("app");
+  process.env.MAINTENANCE_DATABASE_URL = addressFor("scheduler");
+  const { app } = await import("../src/index.js");
+  try {
+    await app.ready();
+    assert.equal((await app.inject({ method: "GET", url: "/health" })).statusCode, 200);
+    const [login] = await app.db.$queryRaw`SELECT current_user::text AS role`;
+    assert.equal(login.role, "careloop_app");
+  } finally {
+    await app.close();
+    await app.db.$disconnect();
+  }
   const db = auditedClient(api);
+  const rolledBack = randomUUID();
+  await assert.rejects(db.$transaction(async tx => {
+    await tx.user.create({data:{id:rolledBack, email:rolledBack+"@example.invalid", name:"Rollback"}});
+    throw new Error("Abort fixture transaction");
+  }), /Abort fixture transaction/);
+  assert.equal(await api.user.count({where:{id:rolledBack}}), 0);
   const user = await db.user.create({ data:{ email: randomUUID()+"@example.invalid", name:"CI fixture" } });
   await api.passwordResetCode.create({data:{userId:user.id, codeHash:randomUUID(), expiresAt:new Date(0)}});
   assert.ok((await purgeExpiredResetCodes(jobs)).deleted >= 1);
@@ -52,7 +74,7 @@ try {
     requestId, actorRef:randomUUID(), circleRef:randomUUID(), grantRef:randomUUID(),
     memberRef:randomUUID(), subjectRef:randomUUID(),
   } });
-  await recoverRevocations(jobs);
+  await Promise.all([recoverRevocations(jobs), recoverRevocations(jobs)]);
   await recoverRevocations(jobs);
   const trace = await review(reviewer, "TRACE", "synthetic", requestId);
   assert.equal(trace.length, 1);
@@ -63,7 +85,14 @@ try {
   const result = await resolveTarget(operator, ticket.receipt, "DATABASE", "ci", "synthetic");
   assert.equal(await api.user.count({where:{id:user.id}}), 0);
   assert.deepEqual(result.remaining, ["PROCESSORS","BACKUPS","RESPONSE"]);
-  await expireEvidence(jobs);
+  const expired = randomUUID();
+  await api.auditEntry.create({ select:{id:true}, data:{
+    id:expired, source:"api", requestId:randomUUID(), action:"test", category:"read",
+    facts:{}, outcome:"success", expiresAt:new Date(0),
+  } });
+  assert.equal(await reviewer.auditEntry.count({where:{id:expired}}), 1);
+  assert.ok((await expireEvidence(jobs)).entries >= 1);
+  assert.equal(await reviewer.auditEntry.count({where:{id:expired}}), 0);
   assert.ok((await queue()).some(row => row.id === ticket.receipt));
   console.log("Restricted Prisma clients verified recovery, expiry, review and pending external erasure");
 } finally {

@@ -152,3 +152,9 @@ export function nextDueAtForTask(task) {
   if (task.recurrenceEndsAt && nextDueAt > task.recurrenceEndsAt) return null;
   return nextDueAt;
 }
+
+// Both completion and catch-up can create the next occurrence. Serialize the
+// lookup and insert for the whole series, even if workers start at different seeds.
+export async function lockRecurringSeries(tx, seriesId) {
+  await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${seriesId}, 0))`;
+}

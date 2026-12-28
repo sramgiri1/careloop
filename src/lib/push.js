@@ -122,7 +122,7 @@ async function sendApns({ pushToken, payload }) {
   });
 }
 
-async function sendEmail({ to, subject, html }) {
+async function sendEmail({ to, subject, html, idempotencyKey }) {
   const apiKey = process.env.RESEND_API_KEY || "";
   if (!apiKey) {
     return { delivered: true, simulated: true, channel: "EMAIL", messageId: null, reason: "resend_not_configured" };
@@ -134,7 +134,7 @@ async function sendEmail({ to, subject, html }) {
     to,
     subject,
     html,
-  });
+  }, { idempotencyKey });
   if (result.error || !result.data?.id) {
     return { delivered:false, channel:"EMAIL", reason:"provider_rejected" };
   }
@@ -248,7 +248,7 @@ export async function sendReminderNotifications({ db, task, type, userIds }) {
   return deliveries;
 }
 
-export async function sendDailyDigest({ user, dueToday, overdue, completedToday }) {
+export async function sendDailyDigest({ user, idempotencyKey, dueToday, overdue, completedToday }) {
   if (user.deletionRequestedAt || user.notifDigest === false) {
     return { delivered: false, channel: "NONE", reason: "notifications_disabled_by_user" };
   }
@@ -261,6 +261,7 @@ export async function sendDailyDigest({ user, dueToday, overdue, completedToday 
     return await sendEmail({
       to: user.email,
       subject: "CareLoop daily digest",
+      idempotencyKey,
       html: "<p>Open CareLoop for your latest plan.</p>" +
         "<p>Upcoming or overdue tasks · " + dueToday.length +
         "<br>Overdue · " + overdue.length + "<br>Completed today · " + completedToday.length + "</p>",

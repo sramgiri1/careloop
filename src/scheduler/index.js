@@ -3,7 +3,8 @@ import { purgeExpiredResetCodes } from "../lib/retention.js";
 import cron from "node-cron";
 import { logEvent } from "../lib/roles.js";
 import { sendDailyDigest, sendReminderNotifications } from "../lib/push.js";
-import { isRecurringTask, nextDueAtForTask } from "../lib/recurrence.js";
+import { randomUUID } from "node:crypto";
+import { lockRecurringSeries, isRecurringTask, nextDueAtForTask } from "../lib/recurrence.js";
 import {
   escalationUserIdsForTask,
   filterVisibleTasks,
@@ -75,6 +76,18 @@ function userLocalParts(date, timezone) {
   };
 }
 
+// A crashed worker may have handed the message to a provider. Never
+// automatically replay an ambiguous delivery without provider deduplication.
+export function failStaleReminders(db) {
+  return db.reminder.updateMany({
+    where: {
+      status: { in: ["PROCESSING", "ESCALATING"] },
+      processingStartedAt: { lte: new Date(Date.now() - 15 * 60_000) },
+    },
+    data: { status: "FAILED", processingStartedAt: null },
+  });
+}
+
 export async function processPendingReminders(db) {
   const reminders = await db.reminder.findMany({
     where: {
@@ -117,7 +130,7 @@ export async function processPendingReminders(db) {
     const status = deliveryStatus(deliveries, "SENT");
     const sentAt = status === "SENT" ? new Date() : null;
     await db.reminder.update({
-      where: { id: reminder.id },
+      where: { id: reminder.id, status: "PROCESSING", processingStartedAt: claimedAt },
       data: {
         status,
         sentAt,
@@ -193,7 +206,7 @@ export async function processEscalations(db) {
     const status = deliveryStatus(deliveries, "ESCALATED");
     const escalatedAt = status === "ESCALATED" ? new Date() : null;
     await db.reminder.update({
-      where: { id: reminder.id },
+      where: { id: reminder.id, status: "ESCALATING", processingStartedAt: claimedAt },
       data: {
         status,
         escalatedAt,
@@ -216,68 +229,99 @@ export async function processEscalations(db) {
   }
 }
 
-export async function processDigests(db) {
+export async function processDigests(db, at = new Date()) {
   const users = await db.user.findMany({
     where: {
       timezone: { not: null },
+      memberships: { some: {} },
+      notifDigest: true,
+      deletionRequestedAt: null,
     },
+    select: { id: true, timezone: true },
   });
 
   for (const user of users) {
     const timezone = user.timezone;
-    if (!timezone || user.deletionRequestedAt) continue;
-    if (user.notifDigest === false) continue;
-    const now = userLocalParts(new Date(), timezone);
+    if (!timezone) continue;
+    const now = userLocalParts(at, timezone);
     if (now.hour !== DIGEST_HOUR) continue;
 
     const existing = await db.digestLog.findUnique({
       where: { userId_date: { userId: user.id, date: now.date } },
     });
-    if (existing) continue;
+    // A null lease is a completed digest, including all pre-migration rows.
+    const staleBefore = new Date(Date.now() - 5 * 60_000);
+    if (existing && (!existing.processingStartedAt || existing.processingStartedAt > staleBefore)) continue;
 
-    const memberships = await db.circleMember.findMany({
-      where: { userId: user.id },
-      include: { circle: true },
-    });
-    if (memberships.length === 0) continue;
-
-    const startOfDay = new Date(`${now.date}T00:00:00Z`);
-    const dueToday = [];
-    const overdue = [];
-    const completedToday = [];
-
-    for (const membership of memberships) {
-      const accessContext = await loadReceiverAccessContext(db, {
-        circleId: membership.circleId,
-        member: membership,
-        userId: user.id,
+    const claimedAt = new Date();
+    const id = existing?.id ?? randomUUID();
+    const claim = existing
+      ? await db.digestLog.updateMany({
+          where: { id, processingStartedAt: existing.processingStartedAt },
+          data: { processingStartedAt: claimedAt },
+        })
+      : await db.digestLog.createMany({
+          data: [{ id, userId: user.id, date: now.date, processingStartedAt: claimedAt }],
+          skipDuplicates: true,
+        });
+    if (claim.count !== 1) continue;
+    // Rebuild the audience and counts after claiming, including on retries.
+    // One snapshot prevents mixing old grants with newly created tasks.
+    const snapshot = await db.$transaction(async db => {
+      const current = await db.user.findUnique({
+        where: { id: user.id },
+        select: { email: true, notifDigest: true, deletionRequestedAt: true, timezone: true },
       });
-      const circleTasks = await db.task.findMany({
-        where: {
+      if (!current || current.timezone !== timezone || current.deletionRequestedAt || !current.notifDigest) return null;
+      const memberships = await db.circleMember.findMany({
+        where: { userId: user.id },
+      });
+      if (memberships.length === 0) return null;
+
+      const dueToday = [];
+      const overdue = [];
+      const completedToday = [];
+
+      for (const membership of memberships) {
+        const accessContext = await loadReceiverAccessContext(db, {
           circleId: membership.circleId,
-          archivedAt: null,
-        },
-        orderBy: [{ dueAt: "asc" }, { updatedAt: "desc" }],
-      });
-      const visibleTasks = filterVisibleTasks(circleTasks, {
-        member: membership,
-        userId: user.id,
-        accessContext,
-      });
+          member: membership,
+          userId: user.id,
+        });
+        const circleTasks = await db.task.findMany({
+          where: {
+            circleId: membership.circleId,
+            archivedAt: null,
+          },
+          select: {
+            circleId: true, recipientId: true, creatorId: true, assigneeId: true,
+            status: true, dueAt: true, updatedAt: true,
+          },
+        });
+        const visibleTasks = filterVisibleTasks(circleTasks, {
+          member: membership,
+          userId: user.id,
+          accessContext,
+        });
 
-      dueToday.push(
-        ...visibleTasks.filter((task) => task.dueAt && !["DONE", "SKIPPED"].includes(task.status)),
-      );
-      overdue.push(
-        ...visibleTasks.filter((task) => task.dueAt && task.dueAt < new Date() && !["DONE", "SKIPPED"].includes(task.status)),
-      );
-      completedToday.push(
-        ...visibleTasks.filter((task) => task.status === "DONE" && task.updatedAt >= startOfDay),
-      );
-    }
+        dueToday.push(
+          ...visibleTasks.filter((task) => task.dueAt && !["DONE", "SKIPPED"].includes(task.status)),
+        );
+        overdue.push(
+          ...visibleTasks.filter((task) => task.dueAt && task.dueAt < at && !["DONE", "SKIPPED"].includes(task.status)),
+        );
+        completedToday.push(
+          ...visibleTasks.filter((task) => task.status === "DONE" && userLocalParts(task.updatedAt, timezone).date === now.date),
+        );
+      }
 
+      return {current, memberships, dueToday, overdue, completedToday};
+    }, { isolationLevel: "RepeatableRead" });
+    if (!snapshot) continue;
+    const {current, memberships, dueToday, overdue, completedToday} = snapshot;
     const digestResult = await sendDailyDigest({
-      user,
+      user: current,
+      idempotencyKey: "digest/" + id,
       digestDate: now.date,
       dueToday,
       overdue,
@@ -286,13 +330,11 @@ export async function processDigests(db) {
 
     if (!digestResult.delivered && !digestResult.simulated) continue;
 
-    await db.digestLog.create({
-      data: {
-        userId: user.id,
-        date: now.date,
-        messageId: digestResult.messageId ?? null,
-      },
+    const completed = await db.digestLog.updateMany({
+      where: { id, processingStartedAt: claimedAt },
+      data: { processingStartedAt: null, messageId: digestResult.messageId ?? null },
     });
+    if (completed.count !== 1) continue;
 
     if (memberships[0]?.circleId) {
       await logEvent(db, {
@@ -329,6 +371,7 @@ async function createRecurringOccurrence(tx, task, dueAt) {
   const createdTask = await tx.task.create({
     data: {
       title: task.title,
+      recipientId: task.recipientId,
       notes: task.notes,
       dueAt,
       priority: task.priority,
@@ -367,13 +410,18 @@ export async function processRecurringOccurrences(db) {
     if (!isRecurringTask(seedTask) || !seedTask.seriesId) continue;
 
     await db.$transaction(async (tx) => {
-      let currentTask = seedTask;
+      await lockRecurringSeries(tx, seedTask.seriesId);
+      let currentTask = await tx.task.findFirst({
+        where: { id: seedTask.id, seriesId: seedTask.seriesId, archivedAt: null, dueAt: { lte: now } },
+      });
+      if (!currentTask || !isRecurringTask(currentTask)) return;
       for (let index = 0; index < 180; index += 1) {
         const nextDueAt = nextDueAtForTask(currentTask);
         if (!nextDueAt) break;
 
         let nextTask = await tx.task.findFirst({
           where: {
+            circleId: currentTask.circleId,
             seriesId: currentTask.seriesId,
             dueAt: nextDueAt,
           },
@@ -413,6 +461,7 @@ export function startScheduler(db, logger = console, maintenance = db) {
     }),
     cron.schedule("* * * * *", async () => {
       try {
+        await failStaleReminders(db);
         await processPendingReminders(db);
       } catch (error) {
         logger.error?.( "processPendingReminders failed");

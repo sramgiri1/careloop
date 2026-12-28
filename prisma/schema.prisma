@@ -320,6 +320,7 @@ model Event {
 }
 
 model DigestLog {
+  processingStartedAt DateTime?
   id        String   @id @default(cuid())
   date      String
   messageId String?
