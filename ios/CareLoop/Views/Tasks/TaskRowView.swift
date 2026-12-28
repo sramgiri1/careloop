@@ -64,8 +64,12 @@ struct TaskRowView: View {
     }
 
     private var metaLine: String {
-        let receiver = task.recipient?.name.map { "For \($0)" }
-        return [receiver, Optional(owner)].compactMap { $0 }.joined(separator: " · ")
+        // End optional chaining before map so this is Optional.map on String?,
+        // not String.map over characters (which would yield [String]?).
+        let receiverName = task.recipient?.name
+        return [receiverName.map { "For \($0)" }, owner]
+            .compactMap { $0 }
+            .joined(separator: " · ")
     }
 
     private var owner: String {
