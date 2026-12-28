@@ -47,3 +47,31 @@ Use the exact commit listed on the workflow. CodeQL findings are grouped by thei
 For the npm report, use OSV-Scanner v2.8.1 locally with `osv-scanner scan source --lockfile=package-lock.json`. Prioritize supported dependency upgrades and rerun regression tests. An advisory ID can cover multiple package versions. The workflow counts each ID once and assigns each affected name/version pair to direct runtime, transitive runtime, development-only or unclassified, in that order.
 
 For the MobSF scorecard, use Docker and `bash scripts/security/mobsf.sh --local-scorecard` from the checkout root. This optional local mode writes a restricted, unique file under the user's home directory. Treat it as sensitive and remove it after review. It is disabled in CI. The automated job prints only counts with fixed category labels. A source scorecard does not demonstrate runtime impact.
+
+## Integration evidence from 97c619f
+
+The private Docker MobSF 4.7.1 source review identified two high findings, three warnings, one informational and zero hotspots. The first cold start timed out on its readiness request. The scanner now retries read timeouts during readiness only. The completed rescan on ec7c1d7 reported one high, two warnings, two informational and zero hotspots.
+
+- High transport finding fixed. Release app and widget use default ATS. Debug permits HTTP only for 127.0.0.1 per [Apple’s IP exception guidance](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nsallowslocalnetworking). The Debug exception is now informational. The register check compares both plists and checks their build configurations. Release hygiene rejects bundled Debug plists or ATS overrides.
+- High source finding reviewed as a false positive. The constant in APIClient.swift names a Keychain account. The runtime bearer value comes from KeychainStore.get. No credential is embedded in the string. No suppression added.
+- Keychain warning fixed for newly stored tokens with WhenUnlockedThisDeviceOnly. Commit 63eb82c also migrates preexisting items on read. Signed device lock and reboot verification remains open.
+- IP warning is the loopback literal used to validate local URLs. It reveals no private server address.
+- Journal warning remains open for device evaluation. LAContext authenticates device ownership before exporting or deleting a question. The session is checked again after authentication. This check alone does not cryptographically bind decryption to hardware. File protection, backup exclusion and the locked-device threat model require device evidence.
+- App Group is intentional for the planner widget. Both entitlements name one group. Review signed provisioning and cross-account cleanup before distribution.
+
+### Evidence by MASVS family
+
+All register rows remain open pending their complete evidence. These observations cover source and synthetic tests only.
+
+| Controls in row order | Current evidence and limits |
+| --- | --- |
+| STORAGE 1–2 | CallJournal and PlannerSnapshot use atomic writes, complete protection and backup exclusion. API responses specify no-store. Notification privacy has synthetic tests. Verify locked previews and switcher exposure physically. |
+| CRYPTO 1–2 | Security framework protects bearer storage. Journal JSON relies on file protection. The Keychain migration does not establish recovery or rotation policies. |
+| AUTH 1–3 | Node regression covers revocation and permissions. Journal uses deviceOwnerAuthentication with session rechecks. Test device cancellation and step-up requirements for account-wide operations separately. |
+| NETWORK 1–2 | ATS remediated as above. Release endpoint remains a placeholder. Pinning and rotation depend on the actual origin. |
+| PLATFORM 1–3 | Notification actions require authentication. No WKWebView or UIWebView found in product Swift. SocialAuthSession uses ASWebAuthenticationSession and the registered careloop scheme. Review OS callback routing and keyboard/switcher behavior on device. |
+| CODE 1–4 | iOS 16 app and 17 extension targets. Product Swift imports Apple frameworks only, with no remote Swift packages in the project. Update policy, older-build migration, signed inventory and fresh final Swift analysis remain pending. |
+| RESILIENCE 1–4 | No committed get-task-allow privilege. Release hygiene checks fixture exclusion. Device integrity policy, signed entitlements, distributed symbols and runtime hardening need review. |
+| PRIVACY 1–4 | Account, invitation, notification, provider identity and export flows require data inventory. App Group and Apple frameworks reviewed at source. Confirm notices, stable IDs, processor/backup handling and withdrawal across devices before distribution. |
+
+A third scan after the Keychain migration on the 948ecbe product source reproduced the ec7c1d7 totals. XcodeGen regeneration in a temporary checkout passed the same MASVS configuration checks as the committed project. The isolated source hygiene check passed. An automatically discovered older local Release artifact failed the new ATS rule and cannot serve as build evidence. Use the explicit path of the newly built application for the artifact check.
